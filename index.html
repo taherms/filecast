@@ -2,70 +2,172 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>PDF Cast — phone presents, PC displays</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Marcellus&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
 <style>
-  :root{color-scheme:dark;--bg:#0f1115;--panel:#1a1e27;--line:#2b3140;--text:#f2f4f8;--muted:#9aa3b2;--accent:#4f8cff;--ok:#35c759;--bad:#ff6b6b}
-  *{box-sizing:border-box} body{margin:0;font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif;background:var(--bg);color:var(--text)}
-  header{padding:14px 18px;border-bottom:1px solid var(--line);display:flex;gap:12px;align-items:center;flex-wrap:wrap}
-  header h1{font-size:18px;margin:0} #status{color:var(--muted);font-size:14px} #status.ok{color:var(--ok)} #status.bad{color:var(--bad)}
-  main{padding:18px;max-width:1100px;margin:0 auto}
-  .card{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:18px;margin-bottom:16px}
-  label{display:block;font-size:14px;color:var(--muted);margin-bottom:6px}
-  input[type=password]{width:100%;padding:12px;border-radius:10px;border:1px solid var(--line);background:#12151d;color:var(--text);font-size:16px}
-  .row{display:flex;gap:10px;flex-wrap:wrap;margin-top:14px}
-  button{padding:12px 18px;border-radius:10px;border:1px solid var(--line);background:#232936;color:var(--text);font-size:15px;cursor:pointer}
-  button.primary{background:var(--accent);border-color:var(--accent);color:#fff;font-weight:600}
-  button:disabled{opacity:.45;cursor:default}
-  .hint{color:var(--muted);font-size:13px;line-height:1.5;margin-top:12px}
-  #fileList{display:flex;flex-direction:column;gap:8px;margin-top:12px}
-  #fileList button{text-align:left} #fileList button.active{border-color:var(--accent);background:#1d2c4d}
-  #viewerWrap{display:none} #scrollBox{overflow:auto;max-height:72vh;background:#05070a;border:1px solid var(--line);border-radius:12px;text-align:center}
-  canvas{max-width:none;background:#fff}
-  .controls{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin:12px 0}
-  .controls .spacer{flex:1} #pageInfo{color:var(--muted);font-size:14px}
-  progress{width:100%;height:8px;display:none;margin-top:10px}
-  body.display main{max-width:none;padding:0} body.display header{display:none}
-  body.display #scrollBox{max-height:100vh;height:100vh;border:0;border-radius:0}
-  #displayBar{display:none;padding:10px 14px;color:var(--muted);font-size:14px}
+  :root{
+    --ivory:#faf6ec; --paper:#fffdf7; --emerald:#0b3d2e; --emerald2:#0f5132;
+    --gold:#c9a227; --gold-soft:#e6cf8a; --ink:#2b2620; --muted:#7a7264;
+    --ok:#1d7a4f; --bad:#b03a2e; --line:#e3d9c3;
+  }
+  *{box-sizing:border-box}
+  html,body{height:100%}
+  body{
+    margin:0; height:100dvh; display:flex; flex-direction:column; overflow:hidden;
+    font-family:Inter,system-ui,-apple-system,Segoe UI,Roboto,sans-serif; color:var(--ink);
+    background:
+      url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='72' height='72' viewBox='0 0 72 72'%3E%3Cg fill='none' stroke='%23c9a227' stroke-opacity='.14'%3E%3Cpath d='M36 6 L44 28 L66 36 L44 44 L36 66 L28 44 L6 36 L28 28 Z'/%3E%3Ccircle cx='36' cy='36' r='7'/%3E%3C/g%3E%3C/svg%3E"),
+      linear-gradient(180deg,#fbf7ee,#f4ecd9);
+  }
+  /* slim header */
+  header{
+    flex:0 0 auto; min-height:42px; padding:6px 14px; display:flex; align-items:center; gap:12px;
+    background:linear-gradient(90deg,var(--emerald),var(--emerald2) 55%,var(--emerald));
+    border-bottom:2px solid var(--gold); color:#f7efdb;
+  }
+  header h1{font-family:Marcellus,serif; font-weight:400; font-size:18px; letter-spacing:.04em; margin:0; white-space:nowrap}
+  header h1 .star{color:var(--gold-soft)}
+  header h1 small{font-size:11px; color:var(--gold-soft); letter-spacing:.08em}
+  #status{font-size:12.5px; color:#e9dfc6; white-space:nowrap; overflow:hidden; text-overflow:ellipsis}
+  #status.ok{color:#a9e5c3} #status.bad{color:#ffb3a7}
+  main{flex:1 1 auto; min-height:0; display:flex; flex-direction:column}
+  /* setup card: Fatemi arch */
+  #setupWrap{flex:1; display:flex; align-items:center; justify-content:center; padding:16px; overflow:auto}
+  .card{
+    width:min(560px,100%); background:var(--paper); padding:34px 30px 26px; text-align:center;
+    border:1px solid var(--gold); border-radius:150px 150px 18px 18px;
+    box-shadow:0 0 0 5px var(--paper),0 0 0 6px var(--gold-soft),0 18px 44px rgba(11,61,46,.18);
+  }
+  .card .ornament{color:var(--gold); font-size:15px; letter-spacing:.7em; margin-bottom:8px}
+  .card h2{font-family:Marcellus,serif; font-weight:400; font-size:26px; margin:0 0 4px; color:var(--emerald)}
+  .card .sub{color:var(--muted); font-size:13.5px; margin:0 0 20px}
+  label{display:block; font-size:12.5px; letter-spacing:.06em; text-transform:uppercase; color:var(--muted); margin-bottom:7px}
+  input[type=password]{
+    width:100%; padding:12px 14px; border-radius:10px; border:1px solid var(--line);
+    background:#fff; color:var(--ink); font-size:16px; text-align:center; outline:none;
+  }
+  input[type=password]:focus{border-color:var(--gold); box-shadow:0 0 0 3px rgba(201,162,39,.18)}
+  .row{display:flex; gap:10px; flex-wrap:wrap; margin-top:16px}
+  button{font-family:inherit; cursor:pointer}
+  .row button{
+    flex:1 1 200px; padding:13px 14px; border-radius:10px; font-size:15px; font-weight:600;
+    border:1px solid var(--emerald); background:linear-gradient(180deg,var(--emerald2),var(--emerald)); color:#f7efdb;
+  }
+  .row button:hover{filter:brightness(1.12)}
+  .row button:active{transform:translateY(1px)}
+  .hint{color:var(--muted); font-size:12.5px; line-height:1.55; margin:16px 0 0}
+  /* presenter slim bar */
+  #presenterBar{
+    flex:0 0 auto; display:none; align-items:center; gap:8px; padding:6px 10px;
+    background:rgba(255,253,247,.92); border-bottom:1px solid var(--line);
+  }
+  #pickBtn{
+    flex:0 0 auto; padding:7px 13px; border-radius:999px; font-size:13px; font-weight:600;
+    border:1px solid var(--gold); background:linear-gradient(180deg,#fff8e2,#f3e5bb); color:var(--emerald);
+  }
+  #files{display:none}
+  #fileList{flex:1 1 auto; display:flex; gap:6px; overflow-x:auto; scrollbar-width:none; padding:2px 0}
+  #fileList::-webkit-scrollbar{display:none}
+  #fileList button{
+    flex:0 0 auto; max-width:180px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;
+    padding:6px 11px; border-radius:999px; font-size:12.5px;
+    border:1px solid var(--line); background:#fff; color:var(--ink);
+  }
+  #fileList button.active{border-color:var(--gold); background:var(--emerald); color:#f7efdb}
+  progress{flex:0 0 90px; height:6px; display:none; accent-color:var(--gold)}
+  /* viewer: fills all remaining height, scrolls internally */
+  #viewerWrap{flex:1 1 auto; min-height:0; display:none; position:relative}
+  #scrollBox{position:absolute; inset:0; overflow:auto; -webkit-overflow-scrolling:touch; overscroll-behavior:contain}
+  #pages{width:fit-content; min-width:100%; margin:0 auto; padding:10px 8px 76px; display:flex; flex-direction:column; gap:14px}
+  .page{
+    margin:0 auto; background:#fff; border-radius:3px; overflow:hidden; position:relative;
+    box-shadow:0 2px 14px rgba(43,38,32,.22),0 0 0 1px rgba(201,162,39,.35);
+  }
+  .page canvas{display:block; width:100%; height:100%}
+  .page .pnum{
+    position:absolute; right:8px; bottom:6px; font-size:11px; color:#8a8172;
+    background:rgba(250,246,236,.85); border:1px solid var(--line); border-radius:999px; padding:1px 8px;
+  }
+  #emptyMsg{
+    margin:12vh auto 0; width:fit-content; max-width:88%; text-align:center; color:var(--muted);
+    font-family:Marcellus,serif; font-size:19px; line-height:1.6;
+  }
+  #emptyMsg .star{color:var(--gold)}
+  /* floating controls */
+  #presenterControls{
+    position:absolute; left:50%; transform:translateX(-50%); bottom:calc(12px + env(safe-area-inset-bottom));
+    display:none; align-items:center; gap:4px; padding:5px 8px; border-radius:999px; z-index:5;
+    background:rgba(11,61,46,.92); border:1px solid var(--gold); box-shadow:0 8px 24px rgba(11,61,46,.35);
+    color:#f7efdb; backdrop-filter:blur(4px);
+  }
+  #presenterControls button{
+    min-width:38px; height:36px; padding:0 10px; border-radius:999px; font-size:15px;
+    border:0; background:transparent; color:#f7efdb;
+  }
+  #presenterControls button:active{background:rgba(201,162,39,.35)}
+  #presenterControls button:disabled{opacity:.35}
+  #pageInfo{font-size:12.5px; min-width:74px; text-align:center; color:#e9dfc6}
+  .sep{width:1px; height:20px; background:rgba(230,207,138,.5)}
+  /* display mode */
+  body.display header,body.display #presenterBar{display:none}
+  body.display #scrollBox{background:linear-gradient(180deg,#0d2b21,#081f17)}
+  body.display #pages{padding-top:44px}
+  #displayBar{
+    display:none; position:fixed; top:10px; left:50%; transform:translateX(-50%); z-index:6;
+    max-width:94vw; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;
+    padding:6px 16px; border-radius:999px; font-size:13px; color:#f7efdb;
+    background:rgba(11,61,46,.88); border:1px solid var(--gold);
+  }
   body.display #displayBar{display:block}
 </style>
 </head>
 <body>
-<header><h1>📄 PDF Cast <small style="color:var(--muted);font-size:12px">v3.2</small></h1><span id="status">Enter the same password on phone and PC.</span></header>
+<header>
+  <h1><span class="star">✦</span> PDF Cast <small>v4</small></h1>
+  <span id="status">Enter the same password on phone and PC.</span>
+</header>
 <main>
-  <section class="card" id="setupCard">
-    <label for="password">Room password (same on both devices — use a long passphrase)</label>
-    <input id="password" type="password" autocomplete="off" placeholder="e.g. correct-horse-battery-staple-42">
-    <div class="row">
-      <button class="primary" id="btnDisplay">🖥️ This is the PC — Display</button>
-      <button class="primary" id="btnPresenter">📱 This is the phone — Presenter</button>
-    </div>
-    <p class="hint">Open this same page on both devices, enter the same password, tap <b>Display</b> on the PC first, then <b>Presenter</b> on any phone. Pick PDFs on the phone; the PC shows the selected PDF full-screen and follows your page and zoom live. Works across different networks. The password never leaves your devices: it names the room and encrypts everything sent through the relay. Only PDFs opened inside this app are shown (a web page cannot capture the phone's whole screen).</p>
-  </section>
+  <div id="setupWrap">
+    <section class="card" id="setupCard">
+      <div class="ornament">✦ ✦ ✦</div>
+      <h2>PDF Cast</h2>
+      <p class="sub">Present PDFs from any phone, display live on the PC</p>
+      <label for="password">Room password — same on both devices</label>
+      <input id="password" type="password" autocomplete="off" placeholder="a long passphrase">
+      <div class="row">
+        <button id="btnDisplay">🖥️ This is the PC — Display</button>
+        <button id="btnPresenter">📱 This is the phone — Presenter</button>
+      </div>
+      <p class="hint">Tap <b>Display</b> on the PC first, then <b>Presenter</b> on any phone. Pick PDFs on the phone; the PC follows your scrolling and zoom live, across different networks. The password never leaves your devices — it names the room and encrypts everything sent through the relay. Only PDFs opened inside this app are shown.</p>
+    </section>
+  </div>
 
-  <section class="card" id="presenterCard" style="display:none">
-    <label for="files">PDFs on this phone (pick several)</label>
+  <div id="presenterBar">
+    <button id="pickBtn">＋ PDFs</button>
     <input id="files" type="file" accept="application/pdf,.pdf" multiple>
     <div id="fileList"></div>
     <progress id="sendProgress" max="100" value="0"></progress>
-  </section>
-
-  <div id="displayBar">Waiting for the phone to connect and send a PDF…</div>
+  </div>
 
   <section id="viewerWrap">
-    <div class="controls" id="presenterControls">
-      <button id="btnPrev">‹ Prev</button>
-      <span id="pageInfo">–</span>
-      <button id="btnNext">Next ›</button>
-      <span class="spacer"></span>
-      <button id="btnZoomOut">−</button>
-      <button id="btnZoomFit">Fit</button>
-      <button id="btnZoomIn">+</button>
+    <div id="scrollBox">
+      <div id="emptyMsg"><span class="star">✦</span><br><span id="emptyText">Waiting…</span></div>
+      <div id="pages"></div>
     </div>
-    <div id="scrollBox"><canvas id="canvas"></canvas></div>
+    <div id="presenterControls">
+      <button id="btnPrev" title="Previous page">‹</button>
+      <span id="pageInfo">–</span>
+      <button id="btnNext" title="Next page">›</button>
+      <span class="sep"></span>
+      <button id="btnZoomOut" title="Zoom out">−</button>
+      <button id="btnZoomFit" title="Fit width" style="font-size:12.5px">Fit</button>
+      <button id="btnZoomIn" title="Zoom in">+</button>
+    </div>
   </section>
 </main>
+<div id="displayBar">Waiting for the phone to connect and send a PDF…</div>
 
 <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
 <script src="https://unpkg.com/mqtt@5.10.1/dist/mqtt.min.js"></script>
@@ -75,19 +177,20 @@ pdfjsLib.GlobalWorkerOptions.workerSrc =
   'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
 
 const $ = id => document.getElementById(id);
-const statusEl = $('status');
+const statusEl = $('status'), scrollBox = $('scrollBox'), pagesEl = $('pages');
 let role = null;                 // 'display' | 'presenter'
 let client = null, topicIn = '', topicOut = '', cryptoKey = null;
 let connected = false, pongSeen = false, pendingSend = false;
-let pdfDoc = null, pageNum = 1, zoom = 1, renderTask = null;
+let pdfDoc = null, zoom = 1, pageEls = [], pageBase = [], observer = null;
 let files = [], activeFile = -1; // presenter only
 let incoming = null;             // display: {name, chunks:[], total, received}
+let suppressScrollSync = false, scrollTimer = null, lastSentState = '';
 
-// Public MQTT relays over secure WebSockets. Both devices try them in the
-// same order; the presenter keeps cycling until the display answers, so the
-// pair always lands on a relay both networks can reach. All payloads are
-// AES-GCM encrypted with a key derived from the passphrase before publishing,
-// so the relay only ever sees ciphertext.
+// Public MQTT relays over secure WebSockets, port-443 relays first. Both
+// devices try them in the same order; the presenter keeps cycling until the
+// display answers, so the pair lands on a relay both networks can reach.
+// All payloads are AES-GCM encrypted with a key derived from the passphrase
+// before publishing, so the relay only ever sees ciphertext.
 const BROKERS = [
   'wss://mqtt.eclipseprojects.io:443/mqtt',
   'wss://mqtt.iotbhai.io:443/',
@@ -165,14 +268,15 @@ async function start(chosenRole) {
   cryptoKey = await deriveKey(password);
   topicIn = 'pdfcast/' + room + (role === 'display' ? '/to-display' : '/to-presenter');
   topicOut = 'pdfcast/' + room + (role === 'display' ? '/to-presenter' : '/to-display');
-  $('setupCard').style.display = 'none';
+  $('setupWrap').style.display = 'none';
+  $('viewerWrap').style.display = 'block';
   if (role === 'display') {
     document.body.classList.add('display');
-    $('presenterControls').style.display = 'none';
-    $('viewerWrap').style.display = 'block';
+    $('emptyText').textContent = 'Waiting for the phone…';
     setBar('Connecting to relay…');
   } else {
-    $('presenterCard').style.display = 'block';
+    $('presenterBar').style.display = 'flex';
+    $('emptyText').textContent = 'Pick your PDFs with the ＋ PDFs button.';
     setStatus('Connecting via relay…');
   }
   connectLoop();
@@ -200,7 +304,6 @@ async function connectLoop() {
       return;
     }
     setStatus('Relay ' + (bi + 1) + ' connected — looking for the PC display…');
-    // Presenter: ping until the display answers on this relay.
     pongSeen = false;
     const deadline = Date.now() + 9000;
     while (Date.now() < deadline && !pongSeen) {
@@ -232,23 +335,25 @@ async function onMessage(topic, payload) {
     pongSeen = true;
     if (!connected) {
       connected = true;
-      setStatus('Connected to PC display ✓ Pick your PDFs below.', 'ok');
+      setStatus('Connected to PC display ✓', 'ok');
       if (pendingSend && activeFile >= 0) {
         pendingSend = false;
         sendPdf(files[activeFile].name, await files[activeFile].arrayBuffer())
-          .then(sendState).catch(() => {});
+          .then(() => sendState(true)).catch(() => {});
       }
     }
   }
 }
 
 /* ---------- presenter: files ---------- */
+$('pickBtn').onclick = () => $('files').click();
 $('files').addEventListener('change', async e => {
   files = [...e.target.files];
   const list = $('fileList'); list.innerHTML = '';
   files.forEach((f, i) => {
     const b = document.createElement('button');
-    b.textContent = '📄 ' + f.name;
+    b.textContent = f.name;
+    b.title = f.name;
     b.onclick = () => selectFile(i);
     list.appendChild(b);
   });
@@ -256,18 +361,18 @@ $('files').addEventListener('change', async e => {
 });
 
 async function selectFile(i) {
-  activeFile = i; pageNum = 1; zoom = 1;
+  activeFile = i; zoom = 1;
   [...$('fileList').children].forEach((b, j) => b.classList.toggle('active', j === i));
   const buf = await files[i].arrayBuffer();
   await loadPdf(buf.slice(0));           // local preview copy
   await sendPdf(files[i].name, buf);     // encrypted chunks via relay
-  sendState();
+  sendState(true);
 }
 
 async function sendPdf(name, buf) {
   if (!connected) {
     pendingSend = true;
-    setStatus('Still connecting to the PC — this PDF will send automatically once connected.');
+    setStatus('Still connecting — this PDF will send automatically once connected.');
     return;
   }
   const CHUNK = 36 * 1024, total = Math.ceil(buf.byteLength / CHUNK);
@@ -287,9 +392,46 @@ async function sendPdf(name, buf) {
   bar.style.display = 'none';
 }
 
-function sendState() {
-  if (role === 'presenter' && connected)
-    publish({ type: 'state', page: pageNum, zoom }).catch(() => {});
+/* ---------- scroll / zoom sync ---------- */
+function scrollState() {
+  const top = scrollBox.scrollTop;
+  for (let i = 0; i < pageEls.length; i++) {
+    const el = pageEls[i];
+    if (el.offsetTop + el.offsetHeight > top + 8) {
+      return { page: i + 1, ratio: Math.min(1, Math.max(0, (top - el.offsetTop) / el.offsetHeight)) };
+    }
+  }
+  return { page: pageEls.length || 1, ratio: 0 };
+}
+function sendState(force) {
+  if (role !== 'presenter' || !connected || !pdfDoc) return;
+  const s = scrollState();
+  const key = s.page + ':' + s.ratio.toFixed(3) + ':' + zoom;
+  if (!force && key === lastSentState) return;
+  lastSentState = key;
+  publish({ type: 'state', page: s.page, ratio: s.ratio, zoom }, 0).catch(() => {});
+}
+scrollBox.addEventListener('scroll', () => {
+  updatePageInfo();
+  if (role !== 'presenter' || suppressScrollSync) return;
+  clearTimeout(scrollTimer);
+  scrollTimer = setTimeout(() => sendState(false), 110);
+}, { passive: true });
+
+function applyScrollState(page, ratio) {
+  const el = pageEls[page - 1];
+  if (!el) return;
+  suppressScrollSync = true;
+  scrollBox.scrollTop = el.offsetTop + ratio * el.offsetHeight;
+  requestAnimationFrame(() => { suppressScrollSync = false; updatePageInfo(); });
+}
+function updatePageInfo() {
+  if (!pdfDoc) return;
+  const s = scrollState();
+  $('pageInfo').textContent = 'Page ' + s.page + ' of ' + pdfDoc.numPages;
+  $('btnPrev').disabled = s.page <= 1;
+  $('btnNext').disabled = s.page >= pdfDoc.numPages;
+  if (role === 'display') setBar('Page ' + s.page + ' of ' + pdfDoc.numPages);
 }
 
 /* ---------- display: receiving ---------- */
@@ -303,53 +445,91 @@ async function onDisplayData(msg) {
       Math.round((++incoming.received / incoming.total) * 100) + '%');
   } else if (msg.type === 'pdf-end' && incoming) {
     const blob = new Blob(incoming.chunks, { type: 'application/pdf' });
-    pageNum = 1; zoom = 1;
+    const name = incoming.name;
+    incoming = null; zoom = 1;
     await loadPdf(await blob.arrayBuffer());
-    setBar(incoming.name + ' — page ' + pageNum + ' of ' + pdfDoc.numPages);
-    incoming = null;
-  } else if (msg.type === 'state') {
-    pageNum = msg.page; zoom = msg.zoom;
-    await renderPage();
-    if (pdfDoc) setBar('Page ' + pageNum + ' of ' + pdfDoc.numPages);
+    setBar(name + ' — page 1 of ' + pdfDoc.numPages);
+  } else if (msg.type === 'state' && pdfDoc) {
+    if (msg.zoom && Math.abs(msg.zoom - zoom) > 0.001) {
+      zoom = msg.zoom;
+      layoutPages();
+    }
+    applyScrollState(msg.page, msg.ratio || 0);
   }
 }
 
-/* ---------- shared rendering ---------- */
+/* ---------- continuous rendering ---------- */
+function pageCssWidth() {
+  return Math.max(200, Math.min(scrollBox.clientWidth - 16, 1150)) * zoom;
+}
 async function loadPdf(buf) {
   pdfDoc = await pdfjsLib.getDocument({ data: buf }).promise;
-  $('viewerWrap').style.display = 'block';
-  await renderPage();
+  $('emptyMsg').style.display = 'none';
+  if (role === 'presenter') $('presenterControls').style.display = 'flex';
+  pagesEl.innerHTML = ''; pageEls = []; pageBase = [];
+  for (let i = 1; i <= pdfDoc.numPages; i++) {
+    const page = await pdfDoc.getPage(i);
+    const vp = page.getViewport({ scale: 1 });
+    pageBase.push({ w: vp.width, h: vp.height });
+    const wrap = document.createElement('div');
+    wrap.className = 'page'; wrap.dataset.page = i;
+    wrap.innerHTML = '<canvas></canvas><span class="pnum">' + i + ' / ' + pdfDoc.numPages + '</span>';
+    pagesEl.appendChild(wrap);
+    pageEls.push(wrap);
+  }
+  layoutPages();
+  scrollBox.scrollTop = 0;
+  updatePageInfo();
 }
-
-async function renderPage() {
-  if (!pdfDoc) return;
-  pageNum = Math.min(Math.max(1, pageNum), pdfDoc.numPages);
-  const page = await pdfDoc.getPage(pageNum);
-  const box = $('scrollBox');
-  const base = page.getViewport({ scale: 1 });
-  const fitScale = (box.clientWidth - 4) / base.width;
-  const viewport = page.getViewport({ scale: fitScale * zoom });
-  const canvas = $('canvas');
+function layoutPages() {
+  const w = pageCssWidth();
+  pageEls.forEach((el, i) => {
+    el.style.width = w + 'px';
+    el.style.height = (w * pageBase[i].h / pageBase[i].w) + 'px';
+    delete el.dataset.rendered;
+  });
+  if (observer) observer.disconnect();
+  observer = new IntersectionObserver(entries => {
+    entries.forEach(en => { if (en.isIntersecting) renderPageEl(en.target); });
+  }, { root: scrollBox, rootMargin: '700px 0px' });
+  pageEls.forEach(el => observer.observe(el));
+}
+async function renderPageEl(wrap) {
+  const i = Number(wrap.dataset.page);
+  const stamp = zoom + ':' + wrap.clientWidth;
+  if (wrap.dataset.rendered === stamp) return;
+  wrap.dataset.rendered = stamp;
+  const page = await pdfDoc.getPage(i);
+  const dpr = Math.min(window.devicePixelRatio || 1, 2);
+  const scale = (wrap.clientWidth / pageBase[i - 1].w) * dpr;
+  const viewport = page.getViewport({ scale });
+  const canvas = wrap.querySelector('canvas');
   canvas.width = viewport.width; canvas.height = viewport.height;
-  if (renderTask) renderTask.cancel();
-  renderTask = page.render({ canvasContext: canvas.getContext('2d'), viewport });
-  try { await renderTask.promise; } catch (e) { /* cancelled by a newer render */ }
-  $('pageInfo').textContent = 'Page ' + pageNum + ' of ' + pdfDoc.numPages;
-  $('btnPrev').disabled = pageNum <= 1;
-  $('btnNext').disabled = pageNum >= pdfDoc.numPages;
+  try { await page.render({ canvasContext: canvas.getContext('2d'), viewport }).promise; }
+  catch (e) { delete wrap.dataset.rendered; }
 }
-
-$('btnPrev').onclick = () => { pageNum--; renderPage(); sendState(); };
-$('btnNext').onclick = () => { pageNum++; renderPage(); sendState(); };
-$('btnZoomIn').onclick = () => { zoom = Math.min(4, zoom * 1.25); renderPage(); sendState(); };
-$('btnZoomOut').onclick = () => { zoom = Math.max(0.4, zoom / 1.25); renderPage(); sendState(); };
-$('btnZoomFit').onclick = () => { zoom = 1; renderPage(); sendState(); };
+function setZoom(z) {
+  const s = pdfDoc ? scrollState() : null;
+  zoom = Math.min(4, Math.max(0.4, z));
+  if (pdfDoc) { layoutPages(); if (s) applyScrollState(s.page, s.ratio); }
+  sendState(true);
+}
+$('btnPrev').onclick = () => { const s = scrollState(); applyScrollState(Math.max(1, s.page - 1), 0); sendState(true); };
+$('btnNext').onclick = () => { const s = scrollState(); applyScrollState(Math.min(pdfDoc.numPages, s.page + 1), 0); sendState(true); };
+$('btnZoomIn').onclick = () => setZoom(zoom * 1.25);
+$('btnZoomOut').onclick = () => setZoom(zoom / 1.25);
+$('btnZoomFit').onclick = () => setZoom(1);
 document.addEventListener('keydown', e => {
-  if (role !== 'presenter') return;
+  if (role !== 'presenter' || !pdfDoc) return;
   if (e.key === 'ArrowRight' || e.key === ' ') $('btnNext').click();
   if (e.key === 'ArrowLeft') $('btnPrev').click();
 });
-window.addEventListener('resize', () => renderPage());
+let resizeTimer = null;
+window.addEventListener('resize', () => {
+  if (!pdfDoc) return;
+  clearTimeout(resizeTimer);
+  resizeTimer = setTimeout(() => { const s = scrollState(); layoutPages(); applyScrollState(s.page, s.ratio); }, 180);
+});
 $('btnDisplay').onclick = () => start('display');
 $('btnPresenter').onclick = () => start('presenter');
 </script>
