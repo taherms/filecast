@@ -203,7 +203,7 @@
 </head>
 <body>
 <header>
-  <h1><span class="star">✦</span> FileCast <small id="appVersion">v7.0</small></h1>
+  <h1><span class="star">✦</span> FileCast <small id="appVersion">v7.1</small></h1>
   <span id="status">Enter the same password on phone and PC.</span>
   <button id="aboutBtn" title="About FileCast" aria-label="About FileCast">ⓘ</button>
 </header>
@@ -280,7 +280,7 @@
 <div id="aboutOverlay"><div id="aboutCard">
   <div class="ornament">✦ ✦ ✦</div>
   <h3>FileCast</h3>
-  <p class="ver">Version <span id="aboutVersion">v7.0</span> · Free &amp; open source</p>
+  <p class="ver">Version <span id="aboutVersion">v7.1</span> · Free &amp; open source</p>
   <p>Present PDFs, photos, video, audio and documents from any phone — displayed live on the PC, even on different networks.</p>
   <ul>
     <li>📄 PDF · 🖼️ Image · 🎬 Video · 🎵 Audio</li>
@@ -288,6 +288,15 @@
     <li>▦ QR scan connects the phone automatically</li>
     <li>❄ Freeze · ✦ Blank · ◎ Pointer · 🔍 Search</li>
     <li>🔒 End-to-end encrypted — the room password names the room and encrypts everything through the relay</li>
+  </ul>
+  <h4 style="font-family:Marcellus,serif;font-weight:400;color:var(--emerald);margin:14px 0 6px">🔒 Security &amp; risks — please read</h4>
+  <ul style="font-size:13px">
+    <li><b>Your room password is the key.</b> Anyone who knows it — or scans/photographs the QR code, which contains it — can join the room, see what is presented and control the display. Use a strong, unique passphrase (12+ characters), change it for each event, and never share a QR photo publicly.</li>
+    <li><b>Encryption:</b> files and controls are end-to-end encrypted (AES-GCM, key derived from your password). The password itself is never sent to the relay. The free public relay can still see encrypted traffic size/timing and a hashed room name — not your file contents.</li>
+    <li><b>Free public relays</b> have no uptime guarantee: connections may be slow, delayed or dropped, especially for large files. For highly confidential material, prefer a trusted private network/method instead.</li>
+    <li><b>The PC screen is public</b> to anyone who can see it. Use Freeze/Blank before opening anything private; only files you open in FileCast are shown — your whole phone screen is never captured.</li>
+    <li><b>On this device:</b> “Remember this device” stores the password + role only in this browser, and loaded files are saved on the presenter phone for quick restore. On shared devices, use Forget device and clear saved files (⚙ Tools) after presenting.</li>
+    <li><b>Only open files you trust.</b> HTML files run in a sandboxed frame, and documents are rendered in the browser, but untrusted files can still contain misleading content or links.</li>
   </ul>
   <p class="dev">Developed by Taher Shabbiri</p>
   <p>Hakimi iTech · Mississauga, Canada<br>
