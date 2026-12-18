@@ -76,6 +76,8 @@
     border:1px solid var(--line); background:#fff; color:var(--ink);
   }
   #fileList button.active{border-color:var(--gold); background:var(--emerald); color:#f7efdb}
+  #fileList .chip{display:flex; align-items:center; gap:2px; flex:0 0 auto}
+  #fileList .chip .x{padding:6px 7px; border-radius:999px; border:1px solid var(--line); background:#fff; color:var(--muted); font-size:11px; line-height:1}
   progress{flex:0 0 90px; height:6px; display:none; accent-color:var(--gold)}
   /* viewer: fills all remaining height, scrolls internally */
   #viewerWrap{flex:1 1 auto; min-height:0; display:none; position:relative}
@@ -125,7 +127,7 @@
 </head>
 <body>
 <header>
-  <h1><span class="star">✦</span> PDF Cast <small>v4.1</small></h1>
+  <h1><span class="star">✦</span> PDF Cast <small>v4.2</small></h1>
   <span id="status">Enter the same password on phone and PC.</span>
 </header>
 <main>
@@ -347,22 +349,55 @@ async function onMessage(topic, payload) {
 
 /* ---------- presenter: files ---------- */
 $('pickBtn').onclick = () => $('files').click();
-$('files').addEventListener('change', async e => {
-  files = [...e.target.files];
+function renderFileList() {
   const list = $('fileList'); list.innerHTML = '';
   files.forEach((f, i) => {
+    const chip = document.createElement('span'); chip.className = 'chip';
     const b = document.createElement('button');
-    b.textContent = f.name;
+    b.textContent = (i === activeFile ? '● ' : '') + f.name;
     b.title = f.name;
-    b.onclick = () => selectFile(i);
-    list.appendChild(b);
+    b.className = i === activeFile ? 'active' : '';
+    b.onclick = () => { if (i !== activeFile) selectFile(i); };
+    const x = document.createElement('button');
+    x.className = 'x'; x.textContent = '✕'; x.title = 'Remove ' + f.name;
+    x.onclick = () => removeFile(i);
+    chip.appendChild(b); chip.appendChild(x);
+    list.appendChild(chip);
   });
-  if (files.length) selectFile(0);
+}
+async function removeFile(i) {
+  const wasActive = i === activeFile;
+  files.splice(i, 1);
+  if (i < activeFile) activeFile--;
+  if (wasActive) {
+    activeFile = -1;
+    if (files.length) { renderFileList(); selectFile(0); return; }
+    pdfDoc = null; pageEls = []; pagesEl.innerHTML = '';
+    $('emptyMsg').style.display = 'block';
+    $('emptyText').textContent = 'Pick your PDFs with the ＋ PDFs button.';
+    $('presenterControls').style.display = 'none';
+    if (connected) publish({ type: 'clear' }).catch(() => {});
+  }
+  renderFileList();
+}
+$('files').addEventListener('change', async e => {
+  const picked = [...e.target.files];
+  e.target.value = '';
+  let firstNew = -1;
+  picked.forEach(f => {
+    if (!files.some(g => g.name === f.name && g.size === f.size)) {
+      if (firstNew < 0) firstNew = files.length;
+      files.push(f);
+    }
+  });
+  renderFileList();
+  if (activeFile < 0 && files.length) selectFile(firstNew >= 0 ? firstNew : 0);
+  else if (picked.length) setStatus(files.length + ' PDF' + (files.length > 1 ? 's' : '') + ' loaded — tap one above to display it.', 'ok');
 });
 
 async function selectFile(i) {
   activeFile = i; zoom = 1;
-  [...$('fileList').children].forEach((b, j) => b.classList.toggle('active', j === i));
+  renderFileList();
   const buf = await files[i].arrayBuffer();
   await loadPdf(buf.slice(0));           // local preview copy
   await sendPdf(files[i].name, buf);     // encrypted chunks via relay
@@ -460,6 +495,11 @@ async function onDisplayData(msg) {
     incoming = null; zoom = 1;
     await loadPdf(await blob.arrayBuffer());
     setBar(name + ' — page 1 of ' + pdfDoc.numPages);
+  } else if (msg.type === 'clear') {
+    pdfDoc = null; pageEls = []; pagesEl.innerHTML = '';
+    $('emptyMsg').style.display = 'block';
+    $('emptyText').textContent = 'Waiting for the phone…';
+    setBar('Phone connected ✓ Waiting for a PDF…');
   } else if (msg.type === 'state' && pdfDoc) {
     if (msg.zoom && Math.abs(msg.zoom - zoom) > 0.001) {
       zoom = msg.zoom;
