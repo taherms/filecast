@@ -1,7 +1,7 @@
 {
-  "name": "PDF Cast",
-  "short_name": "PDF Cast",
-  "description": "Present PDFs from any phone, display live on the PC",
+  "name": "FileCast",
+  "short_name": "FileCast",
+  "description": "Present PDFs, photos, video and documents from any phone, live on the PC",
   "start_url": ".",
   "scope": ".",
   "display": "standalone",

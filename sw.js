@@ -1,4 +1,4 @@
-const CACHE = 'pdf-cast-v5';
+const CACHE = 'filecast-v7';
 self.addEventListener('install', e => {
   e.waitUntil(caches.open(CACHE).then(c => c.addAll(['./', 'index.html', 'manifest.webmanifest', 'icon.svg'])).then(() => self.skipWaiting()));
 });
