@@ -32,7 +32,7 @@
 </style>
 </head>
 <body>
-<header><h1>📄 PDF Cast <small style="color:var(--muted);font-size:12px">v2</small></h1><span id="status">Enter the same password on phone and PC.</span></header>
+<header><h1>📄 PDF Cast <small style="color:var(--muted);font-size:12px">v3</small></h1><span id="status">Enter the same password on phone and PC.</span></header>
 <main>
   <section class="card" id="setupCard">
     <label for="password">Room password (same on both devices — use a long passphrase)</label>
@@ -41,7 +41,7 @@
       <button class="primary" id="btnDisplay">🖥️ This is the PC — Display</button>
       <button class="primary" id="btnPresenter">📱 This is the phone — Presenter</button>
     </div>
-    <p class="hint">Open this same page on both devices, enter the same password, tap <b>Display</b> on the PC first, then <b>Presenter</b> on any phone. Pick PDFs on the phone; the PC shows the selected PDF full-screen and follows your page and zoom live. Works across different networks. The password is hashed in your browser to make the room name — it is never sent or stored. Only PDFs opened inside this app are shown (a web page cannot capture the phone's whole screen).</p>
+    <p class="hint">Open this same page on both devices, enter the same password, tap <b>Display</b> on the PC first, then <b>Presenter</b> on any phone. Pick PDFs on the phone; the PC shows the selected PDF full-screen and follows your page and zoom live. Works across different networks. The password never leaves your devices: it names the room and encrypts everything sent through the relay. Only PDFs opened inside this app are shown (a web page cannot capture the phone's whole screen).</p>
   </section>
 
   <section class="card" id="presenterCard" style="display:none">
@@ -68,7 +68,7 @@
 </main>
 
 <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
-<script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
+<script src="https://unpkg.com/mqtt@5.10.1/dist/mqtt.min.js"></script>
 <script>
 'use strict';
 pdfjsLib.GlobalWorkerOptions.workerSrc =
@@ -76,42 +76,37 @@ pdfjsLib.GlobalWorkerOptions.workerSrc =
 
 const $ = id => document.getElementById(id);
 const statusEl = $('status');
-let role = null;            // 'display' | 'presenter'
-let peer = null, conn = null;
+let role = null;                 // 'display' | 'presenter'
+let client = null, topicIn = '', topicOut = '', cryptoKey = null;
+let connected = false, pongSeen = false, pendingSend = false;
 let pdfDoc = null, pageNum = 1, zoom = 1, renderTask = null;
-let files = [], activeFile = -1;          // presenter only
-let incoming = null;                       // display: {name, chunks:[], total, received}
-let pendingSend = false;                   // presenter: PDF picked before channel opened
+let files = [], activeFile = -1; // presenter only
+let incoming = null;             // display: {name, chunks:[], total, received}
+
+// Public MQTT relays over secure WebSockets. Both devices try them in the
+// same order; the presenter keeps cycling until the display answers, so the
+// pair always lands on a relay both networks can reach. All payloads are
+// AES-GCM encrypted with a key derived from the passphrase before publishing,
+// so the relay only ever sees ciphertext.
+const BROKERS = [
+  'wss://broker.emqx.io:8084/mqtt',
+  'wss://broker.hivemq.com:8884/mqtt',
+  'wss://test.mosquitto.org:8081/mqtt',
+];
 
 function setStatus(msg, cls) { statusEl.textContent = msg; statusEl.className = cls || ''; }
+function setBar(msg) { $('displayBar').textContent = msg; }
 
-async function iceServers() {
-  const servers = [
-    { urls: 'stun:stun.l.google.com:19302' },
-    { urls: 'stun:stun1.l.google.com:19302' },
-    { urls: 'turn:openrelay.metered.ca:80', username: 'openrelayproject', credential: 'openrelayproject' },
-    { urls: 'turn:openrelay.metered.ca:443', username: 'openrelayproject', credential: 'openrelayproject' },
-    { urls: 'turn:openrelay.metered.ca:443?transport=tcp', username: 'openrelayproject', credential: 'openrelayproject' },
-  ];
-  try { // Open Relay static-auth: time-limited credential from its public shared secret
-    const username = (Math.floor(Date.now() / 1000) + 86400) + ':pdfcast';
-    const key = await crypto.subtle.importKey('raw', new TextEncoder().encode('openrelayprojectsecret'),
-      { name: 'HMAC', hash: 'SHA-1' }, false, ['sign']);
-    const sig = await crypto.subtle.sign('HMAC', key, new TextEncoder().encode(username));
-    const credential = btoa(String.fromCharCode(...new Uint8Array(sig)));
-    servers.push(
-      { urls: 'turn:staticauth.openrelay.metered.ca:80', username, credential },
-      { urls: 'turn:staticauth.openrelay.metered.ca:443', username, credential },
-      { urls: 'turns:staticauth.openrelay.metered.ca:443?transport=tcp', username, credential });
-  } catch (e) { /* STUN + static TURN entries above still apply */ }
-  return servers;
+function b64encode(bytes) {
+  let s = '';
+  for (let i = 0; i < bytes.length; i += 0x8000)
+    s += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000));
+  return btoa(s);
 }
-
-function watchIce(c, report) {
-  const pc = c && c.peerConnection;
-  if (pc) pc.addEventListener('iceconnectionstatechange', () =>
-    report('Network path: ' + pc.iceConnectionState + (pc.iceConnectionState === 'failed'
-      ? ' — direct/relay connection blocked between these networks.' : '')));
+function b64decode(str) {
+  const bin = atob(str), out = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
+  return out;
 }
 
 async function roomId(password) {
@@ -119,64 +114,126 @@ async function roomId(password) {
   const hex = [...new Uint8Array(digest)].map(b => b.toString(16).padStart(2, '0')).join('');
   return 'pdfcast-' + hex.slice(0, 32);
 }
+async function deriveKey(password) {
+  const base = await crypto.subtle.importKey('raw', new TextEncoder().encode(password), 'PBKDF2', false, ['deriveKey']);
+  return crypto.subtle.deriveKey(
+    { name: 'PBKDF2', salt: new TextEncoder().encode('pdf-cast-v3'), iterations: 100000, hash: 'SHA-256' },
+    base, { name: 'AES-GCM', length: 256 }, false, ['encrypt', 'decrypt']);
+}
+async function encryptMsg(obj) {
+  const iv = crypto.getRandomValues(new Uint8Array(12));
+  const ct = new Uint8Array(await crypto.subtle.encrypt(
+    { name: 'AES-GCM', iv }, cryptoKey, new TextEncoder().encode(JSON.stringify(obj))));
+  const out = new Uint8Array(iv.length + ct.length);
+  out.set(iv); out.set(ct, iv.length);
+  return b64encode(out);
+}
+async function decryptMsg(str) {
+  const raw = b64decode(str);
+  const pt = await crypto.subtle.decrypt(
+    { name: 'AES-GCM', iv: raw.subarray(0, 12) }, cryptoKey, raw.subarray(12));
+  return JSON.parse(new TextDecoder().decode(pt));
+}
+
+async function publish(obj, qos) {
+  if (!client || !client.connected) throw new Error('relay not connected');
+  const payload = await encryptMsg(obj);
+  await new Promise((resolve, reject) =>
+    client.publish(topicOut, payload, { qos: qos === undefined ? 1 : qos },
+      err => err ? reject(err) : resolve()));
+}
+
+function tryBroker(url) {
+  return new Promise((resolve, reject) => {
+    const c = mqtt.connect(url, {
+      clientId: 'pdfcast-' + Math.random().toString(36).slice(2, 12),
+      clean: true, connectTimeout: 8000, reconnectPeriod: 0, keepalive: 30,
+    });
+    const timer = setTimeout(() => { c.end(true); reject(new Error('timeout')); }, 9000);
+    c.on('connect', () => { clearTimeout(timer); resolve(c); });
+    c.on('error', err => { clearTimeout(timer); c.end(true); reject(err); });
+  });
+}
 
 async function start(chosenRole) {
   const password = $('password').value.trim();
   if (password.length < 8) { setStatus('Use a passphrase of at least 8 characters.', 'bad'); return; }
   role = chosenRole;
   const room = await roomId(password);
-  const config = { iceServers: await iceServers() };
+  cryptoKey = await deriveKey(password);
+  topicIn = 'pdfcast/' + room + (role === 'display' ? '/to-display' : '/to-presenter');
+  topicOut = 'pdfcast/' + room + (role === 'display' ? '/to-presenter' : '/to-display');
   $('setupCard').style.display = 'none';
-
   if (role === 'display') {
     document.body.classList.add('display');
     $('presenterControls').style.display = 'none';
     $('viewerWrap').style.display = 'block';
-    peer = new Peer(room + '-display', { config });
-    peer.on('open', () => { $('displayBar').textContent = 'Ready — now tap Presenter on the phone with the same password.'; });
-    peer.on('connection', c => {
-      conn = c;
-      conn.on('data', onDisplayData);
-      conn.on('open', () => { $('displayBar').textContent = 'Phone connected ✓ Waiting for a PDF…'; });
-      conn.on('close', () => { $('displayBar').textContent = 'Phone disconnected. Waiting for it to reconnect…'; });
-      watchIce(conn, m => { $('displayBar').textContent = m; });
-      $('displayBar').textContent = 'Phone found — opening the connection…';
-    });
-    peer.on('error', e => {
-      $('displayBar').textContent = e.type === 'unavailable-id'
-        ? 'Another PC display is already using this password. Close it, then reload this page.'
-        : 'Connection error: ' + e.type + ' — reload to retry.';
-    });
+    setBar('Connecting to relay…');
   } else {
     $('presenterCard').style.display = 'block';
-    peer = new Peer(undefined, { config }); // random id; only the display needs the fixed room id
-    peer.on('open', () => connectToDisplay(room));
-    peer.on('error', e => setStatus('Connection error: ' + e.type, 'bad'));
+    setStatus('Connecting via relay…');
   }
+  connectLoop();
 }
 
-function connectToDisplay(room) {
-  setStatus('Connecting to the PC display… (can take up to ~20s across networks)');
-  conn = peer.connect(room + '-display');
-  watchIce(conn, m => { if (!conn.open) setStatus(m); });
-  const timer = setTimeout(() => {
-    if (!conn.open) setStatus('Could not open a connection to the PC — the networks are blocking the direct/relay path. Try the phone on Wi-Fi, or tell Smarty which networks both devices are on.', 'bad');
-  }, 25000);
-  conn.on('open', async () => {
-    clearTimeout(timer);
-    setStatus('Connected to PC display ✓ Pick your PDFs below.', 'ok');
-    if (pendingSend && activeFile >= 0) {          // PDF was picked while connecting
-      pendingSend = false;
-      await sendPdf(files[activeFile].name, await files[activeFile].arrayBuffer());
-      sendState();
+async function connectLoop() {
+  for (const url of BROKERS) {
+    let c;
+    try { c = await tryBroker(url); } catch (e) { continue; }
+    client = c;
+    client.on('message', onMessage);
+    client.on('close', () => {
+      if (role === 'display') setBar('Relay disconnected — reconnecting…');
+      else if (connected) setStatus('Relay disconnected — reconnecting…', 'bad');
+    });
+    await new Promise(res => client.subscribe(topicIn, { qos: 1 }, () => res()));
+    if (role === 'display') {
+      client.options.reconnectPeriod = 2000;
+      client.on('connect', () => publish({ type: 'ready' }).catch(() => {}));
+      setBar('Ready — now tap Presenter on the phone with the same password.');
+      publish({ type: 'ready' }).catch(() => {});
+      return;
     }
-  });
-  conn.on('close', () => setStatus('Disconnected from PC. Reload to reconnect.', 'bad'));
-  conn.on('error', () => setStatus('Could not reach the PC. Is Display open there with the same password?', 'bad'));
-  // PeerJS surfaces a missing display as a peer-level error:
-  peer.on('error', e => {
-    if (e.type === 'peer-unavailable') setStatus('PC display not found — open Display on the PC first, same password, then reload here.', 'bad');
-  });
+    // Presenter: ping until the display answers on this relay.
+    pongSeen = false;
+    const deadline = Date.now() + 9000;
+    while (Date.now() < deadline && !pongSeen) {
+      publish({ type: 'ping' }).catch(() => {});
+      await new Promise(r => setTimeout(r, 2000));
+    }
+    if (pongSeen) {
+      client.options.reconnectPeriod = 2000;
+      setInterval(() => publish({ type: 'ping' }).catch(() => {}), 10000);
+      return;
+    }
+    client.end(true); client = null;
+  }
+  if (role === 'display') setBar('Could not reach any relay — check the PC network/firewall, then reload.');
+  else setStatus('Could not reach the PC display via any relay. Is Display open on the PC with the same password? Reload both and retry.', 'bad');
+}
+
+async function onMessage(topic, payload) {
+  let msg;
+  try { msg = await decryptMsg(payload.toString()); } catch (e) { return; }
+  if (role === 'display') {
+    if (msg.type === 'ping') {
+      setBar('Phone connected ✓ Waiting for a PDF…');
+      publish({ type: 'pong' }).catch(() => {});
+    } else {
+      onDisplayData(msg);
+    }
+  } else if (msg.type === 'pong' || msg.type === 'ready') {
+    pongSeen = true;
+    if (!connected) {
+      connected = true;
+      setStatus('Connected to PC display ✓ Pick your PDFs below.', 'ok');
+      if (pendingSend && activeFile >= 0) {
+        pendingSend = false;
+        sendPdf(files[activeFile].name, await files[activeFile].arrayBuffer())
+          .then(sendState).catch(() => {});
+      }
+    }
+  }
 }
 
 /* ---------- presenter: files ---------- */
@@ -197,53 +254,57 @@ async function selectFile(i) {
   [...$('fileList').children].forEach((b, j) => b.classList.toggle('active', j === i));
   const buf = await files[i].arrayBuffer();
   await loadPdf(buf.slice(0));           // local preview copy
-  await sendPdf(files[i].name, buf);     // chunked transfer to PC
+  await sendPdf(files[i].name, buf);     // encrypted chunks via relay
   sendState();
 }
 
 async function sendPdf(name, buf) {
-  if (!conn || !conn.open) {
+  if (!connected) {
     pendingSend = true;
     setStatus('Still connecting to the PC — this PDF will send automatically once connected.');
     return;
   }
-  const CHUNK = 64 * 1024, total = Math.ceil(buf.byteLength / CHUNK);
+  const CHUNK = 36 * 1024, total = Math.ceil(buf.byteLength / CHUNK);
   const bar = $('sendProgress'); bar.style.display = 'block'; bar.value = 0;
-  conn.send({ type: 'pdf-start', name, total, size: buf.byteLength });
-  for (let i = 0; i < total; i++) {
-    conn.send({ type: 'pdf-chunk', index: i, data: buf.slice(i * CHUNK, (i + 1) * CHUNK) });
-    bar.value = Math.round(((i + 1) / total) * 100);
-    if (i % 16 === 15) await new Promise(r => setTimeout(r, 0)); // let the channel drain
+  try {
+    await publish({ type: 'pdf-start', name, total, size: buf.byteLength });
+    for (let i = 0; i < total; i++) {
+      await publish({ type: 'pdf-chunk', index: i,
+        data: b64encode(new Uint8Array(buf.slice(i * CHUNK, (i + 1) * CHUNK))) });
+      bar.value = Math.round(((i + 1) / total) * 100);
+    }
+    await publish({ type: 'pdf-end' });
+    setStatus('Sent “' + name + '” to the PC ✓', 'ok');
+  } catch (e) {
+    setStatus('Send failed (' + e.message + ') — tap the PDF again to retry.', 'bad');
   }
-  conn.send({ type: 'pdf-end' });
   bar.style.display = 'none';
-  setStatus('Sent “' + name + '” to the PC ✓', 'ok');
 }
 
 function sendState() {
-  if (role === 'presenter' && conn && conn.open)
-    conn.send({ type: 'state', page: pageNum, zoom });
+  if (role === 'presenter' && connected)
+    publish({ type: 'state', page: pageNum, zoom }).catch(() => {});
 }
 
 /* ---------- display: receiving ---------- */
 async function onDisplayData(msg) {
   if (msg.type === 'pdf-start') {
     incoming = { name: msg.name, chunks: new Array(msg.total), received: 0, total: msg.total };
-    $('displayBar').textContent = 'Receiving “' + msg.name + '”…';
+    setBar('Receiving “' + msg.name + '”…');
   } else if (msg.type === 'pdf-chunk' && incoming) {
-    incoming.chunks[msg.index] = msg.data;
-    $('displayBar').textContent = 'Receiving “' + incoming.name + '” — ' +
-      Math.round((++incoming.received / incoming.total) * 100) + '%';
+    incoming.chunks[msg.index] = b64decode(msg.data);
+    setBar('Receiving “' + incoming.name + '” — ' +
+      Math.round((++incoming.received / incoming.total) * 100) + '%');
   } else if (msg.type === 'pdf-end' && incoming) {
     const blob = new Blob(incoming.chunks, { type: 'application/pdf' });
     pageNum = 1; zoom = 1;
     await loadPdf(await blob.arrayBuffer());
-    $('displayBar').textContent = incoming.name + ' — page ' + pageNum + ' of ' + pdfDoc.numPages;
+    setBar(incoming.name + ' — page ' + pageNum + ' of ' + pdfDoc.numPages);
     incoming = null;
   } else if (msg.type === 'state') {
     pageNum = msg.page; zoom = msg.zoom;
     await renderPage();
-    if (pdfDoc) $('displayBar').textContent = 'Page ' + pageNum + ' of ' + pdfDoc.numPages;
+    if (pdfDoc) setBar('Page ' + pageNum + ' of ' + pdfDoc.numPages);
   }
 }
 
