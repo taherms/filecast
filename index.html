@@ -1,0 +1,241 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>PDF Cast — phone presents, PC displays</title>
+<style>
+  :root{color-scheme:dark;--bg:#0f1115;--panel:#1a1e27;--line:#2b3140;--text:#f2f4f8;--muted:#9aa3b2;--accent:#4f8cff;--ok:#35c759;--bad:#ff6b6b}
+  *{box-sizing:border-box} body{margin:0;font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif;background:var(--bg);color:var(--text)}
+  header{padding:14px 18px;border-bottom:1px solid var(--line);display:flex;gap:12px;align-items:center;flex-wrap:wrap}
+  header h1{font-size:18px;margin:0} #status{color:var(--muted);font-size:14px} #status.ok{color:var(--ok)} #status.bad{color:var(--bad)}
+  main{padding:18px;max-width:1100px;margin:0 auto}
+  .card{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:18px;margin-bottom:16px}
+  label{display:block;font-size:14px;color:var(--muted);margin-bottom:6px}
+  input[type=password]{width:100%;padding:12px;border-radius:10px;border:1px solid var(--line);background:#12151d;color:var(--text);font-size:16px}
+  .row{display:flex;gap:10px;flex-wrap:wrap;margin-top:14px}
+  button{padding:12px 18px;border-radius:10px;border:1px solid var(--line);background:#232936;color:var(--text);font-size:15px;cursor:pointer}
+  button.primary{background:var(--accent);border-color:var(--accent);color:#fff;font-weight:600}
+  button:disabled{opacity:.45;cursor:default}
+  .hint{color:var(--muted);font-size:13px;line-height:1.5;margin-top:12px}
+  #fileList{display:flex;flex-direction:column;gap:8px;margin-top:12px}
+  #fileList button{text-align:left} #fileList button.active{border-color:var(--accent);background:#1d2c4d}
+  #viewerWrap{display:none} #scrollBox{overflow:auto;max-height:72vh;background:#05070a;border:1px solid var(--line);border-radius:12px;text-align:center}
+  canvas{max-width:none;background:#fff}
+  .controls{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin:12px 0}
+  .controls .spacer{flex:1} #pageInfo{color:var(--muted);font-size:14px}
+  progress{width:100%;height:8px;display:none;margin-top:10px}
+  body.display main{max-width:none;padding:0} body.display header{display:none}
+  body.display #scrollBox{max-height:100vh;height:100vh;border:0;border-radius:0}
+  #displayBar{display:none;padding:10px 14px;color:var(--muted);font-size:14px}
+  body.display #displayBar{display:block}
+</style>
+</head>
+<body>
+<header><h1>📄 PDF Cast</h1><span id="status">Enter the same password on phone and PC.</span></header>
+<main>
+  <section class="card" id="setupCard">
+    <label for="password">Room password (same on both devices — use a long passphrase)</label>
+    <input id="password" type="password" autocomplete="off" placeholder="e.g. correct-horse-battery-staple-42">
+    <div class="row">
+      <button class="primary" id="btnDisplay">🖥️ This is the PC — Display</button>
+      <button class="primary" id="btnPresenter">📱 This is the phone — Presenter</button>
+    </div>
+    <p class="hint">Open this same page on both devices, enter the same password, tap <b>Display</b> on the PC first, then <b>Presenter</b> on any phone. Pick PDFs on the phone; the PC shows the selected PDF full-screen and follows your page and zoom live. Works across different networks. The password is hashed in your browser to make the room name — it is never sent or stored. Only PDFs opened inside this app are shown (a web page cannot capture the phone's whole screen).</p>
+  </section>
+
+  <section class="card" id="presenterCard" style="display:none">
+    <label for="files">PDFs on this phone (pick several)</label>
+    <input id="files" type="file" accept="application/pdf,.pdf" multiple>
+    <div id="fileList"></div>
+    <progress id="sendProgress" max="100" value="0"></progress>
+  </section>
+
+  <div id="displayBar">Waiting for the phone to connect and send a PDF…</div>
+
+  <section id="viewerWrap">
+    <div class="controls" id="presenterControls">
+      <button id="btnPrev">‹ Prev</button>
+      <span id="pageInfo">–</span>
+      <button id="btnNext">Next ›</button>
+      <span class="spacer"></span>
+      <button id="btnZoomOut">−</button>
+      <button id="btnZoomFit">Fit</button>
+      <button id="btnZoomIn">+</button>
+    </div>
+    <div id="scrollBox"><canvas id="canvas"></canvas></div>
+  </section>
+</main>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
+<script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
+<script>
+'use strict';
+pdfjsLib.GlobalWorkerOptions.workerSrc =
+  'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
+
+const $ = id => document.getElementById(id);
+const statusEl = $('status');
+let role = null;            // 'display' | 'presenter'
+let peer = null, conn = null;
+let pdfDoc = null, pageNum = 1, zoom = 1, renderTask = null;
+let files = [], activeFile = -1;          // presenter only
+let incoming = null;                       // display: {name, chunks:[], total, received}
+
+function setStatus(msg, cls) { statusEl.textContent = msg; statusEl.className = cls || ''; }
+
+async function roomId(password) {
+  const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode('pdf-cast:' + password));
+  const hex = [...new Uint8Array(digest)].map(b => b.toString(16).padStart(2, '0')).join('');
+  return 'pdfcast-' + hex.slice(0, 32);
+}
+
+async function start(chosenRole) {
+  const password = $('password').value.trim();
+  if (password.length < 8) { setStatus('Use a passphrase of at least 8 characters.', 'bad'); return; }
+  role = chosenRole;
+  const room = await roomId(password);
+  $('setupCard').style.display = 'none';
+
+  if (role === 'display') {
+    document.body.classList.add('display');
+    $('presenterControls').style.display = 'none';
+    $('viewerWrap').style.display = 'block';
+    peer = new Peer(room + '-display');
+    peer.on('open', () => { $('displayBar').textContent = 'Ready — now tap Presenter on the phone with the same password.'; });
+    peer.on('connection', c => {
+      conn = c;
+      conn.on('data', onDisplayData);
+      conn.on('close', () => { $('displayBar').textContent = 'Phone disconnected. Waiting for it to reconnect…'; });
+      $('displayBar').textContent = 'Phone connected. Waiting for a PDF…';
+    });
+    peer.on('error', e => {
+      $('displayBar').textContent = e.type === 'unavailable-id'
+        ? 'Another PC display is already using this password. Close it, then reload this page.'
+        : 'Connection error: ' + e.type + ' — reload to retry.';
+    });
+  } else {
+    $('presenterCard').style.display = 'block';
+    peer = new Peer(); // random id; only the display needs the fixed room id
+    peer.on('open', () => connectToDisplay(room));
+    peer.on('error', e => setStatus('Connection error: ' + e.type, 'bad'));
+  }
+}
+
+function connectToDisplay(room) {
+  setStatus('Connecting to the PC display…');
+  conn = peer.connect(room + '-display', { reliable: true });
+  conn.on('open', () => setStatus('Connected to PC display ✓ Pick your PDFs below.', 'ok'));
+  conn.on('close', () => setStatus('Disconnected from PC. Reload to reconnect.', 'bad'));
+  conn.on('error', () => setStatus('Could not reach the PC. Is Display open there with the same password?', 'bad'));
+  // PeerJS surfaces a missing display as a peer-level error:
+  peer.on('error', e => {
+    if (e.type === 'peer-unavailable') setStatus('PC display not found — open Display on the PC first, same password, then reload here.', 'bad');
+  });
+}
+
+/* ---------- presenter: files ---------- */
+$('files').addEventListener('change', async e => {
+  files = [...e.target.files];
+  const list = $('fileList'); list.innerHTML = '';
+  files.forEach((f, i) => {
+    const b = document.createElement('button');
+    b.textContent = '📄 ' + f.name;
+    b.onclick = () => selectFile(i);
+    list.appendChild(b);
+  });
+  if (files.length) selectFile(0);
+});
+
+async function selectFile(i) {
+  activeFile = i; pageNum = 1; zoom = 1;
+  [...$('fileList').children].forEach((b, j) => b.classList.toggle('active', j === i));
+  const buf = await files[i].arrayBuffer();
+  await loadPdf(buf.slice(0));           // local preview copy
+  await sendPdf(files[i].name, buf);     // chunked transfer to PC
+  sendState();
+}
+
+async function sendPdf(name, buf) {
+  if (!conn || !conn.open) { setStatus('Not connected to PC yet — PDF shown on phone only.', 'bad'); return; }
+  const CHUNK = 64 * 1024, total = Math.ceil(buf.byteLength / CHUNK);
+  const bar = $('sendProgress'); bar.style.display = 'block'; bar.value = 0;
+  conn.send({ type: 'pdf-start', name, total, size: buf.byteLength });
+  for (let i = 0; i < total; i++) {
+    conn.send({ type: 'pdf-chunk', index: i, data: buf.slice(i * CHUNK, (i + 1) * CHUNK) });
+    bar.value = Math.round(((i + 1) / total) * 100);
+    if (i % 16 === 15) await new Promise(r => setTimeout(r, 0)); // let the channel drain
+  }
+  conn.send({ type: 'pdf-end' });
+  bar.style.display = 'none';
+  setStatus('Sent “' + name + '” to the PC ✓', 'ok');
+}
+
+function sendState() {
+  if (role === 'presenter' && conn && conn.open)
+    conn.send({ type: 'state', page: pageNum, zoom });
+}
+
+/* ---------- display: receiving ---------- */
+async function onDisplayData(msg) {
+  if (msg.type === 'pdf-start') {
+    incoming = { name: msg.name, chunks: new Array(msg.total), received: 0, total: msg.total };
+    $('displayBar').textContent = 'Receiving “' + msg.name + '”…';
+  } else if (msg.type === 'pdf-chunk' && incoming) {
+    incoming.chunks[msg.index] = msg.data;
+    $('displayBar').textContent = 'Receiving “' + incoming.name + '” — ' +
+      Math.round((++incoming.received / incoming.total) * 100) + '%';
+  } else if (msg.type === 'pdf-end' && incoming) {
+    const blob = new Blob(incoming.chunks, { type: 'application/pdf' });
+    pageNum = 1; zoom = 1;
+    await loadPdf(await blob.arrayBuffer());
+    $('displayBar').textContent = incoming.name + ' — page ' + pageNum + ' of ' + pdfDoc.numPages;
+    incoming = null;
+  } else if (msg.type === 'state') {
+    pageNum = msg.page; zoom = msg.zoom;
+    await renderPage();
+    if (pdfDoc) $('displayBar').textContent = 'Page ' + pageNum + ' of ' + pdfDoc.numPages;
+  }
+}
+
+/* ---------- shared rendering ---------- */
+async function loadPdf(buf) {
+  pdfDoc = await pdfjsLib.getDocument({ data: buf }).promise;
+  $('viewerWrap').style.display = 'block';
+  await renderPage();
+}
+
+async function renderPage() {
+  if (!pdfDoc) return;
+  pageNum = Math.min(Math.max(1, pageNum), pdfDoc.numPages);
+  const page = await pdfDoc.getPage(pageNum);
+  const box = $('scrollBox');
+  const base = page.getViewport({ scale: 1 });
+  const fitScale = (box.clientWidth - 4) / base.width;
+  const viewport = page.getViewport({ scale: fitScale * zoom });
+  const canvas = $('canvas');
+  canvas.width = viewport.width; canvas.height = viewport.height;
+  if (renderTask) renderTask.cancel();
+  renderTask = page.render({ canvasContext: canvas.getContext('2d'), viewport });
+  try { await renderTask.promise; } catch (e) { /* cancelled by a newer render */ }
+  $('pageInfo').textContent = 'Page ' + pageNum + ' of ' + pdfDoc.numPages;
+  $('btnPrev').disabled = pageNum <= 1;
+  $('btnNext').disabled = pageNum >= pdfDoc.numPages;
+}
+
+$('btnPrev').onclick = () => { pageNum--; renderPage(); sendState(); };
+$('btnNext').onclick = () => { pageNum++; renderPage(); sendState(); };
+$('btnZoomIn').onclick = () => { zoom = Math.min(4, zoom * 1.25); renderPage(); sendState(); };
+$('btnZoomOut').onclick = () => { zoom = Math.max(0.4, zoom / 1.25); renderPage(); sendState(); };
+$('btnZoomFit').onclick = () => { zoom = 1; renderPage(); sendState(); };
+document.addEventListener('keydown', e => {
+  if (role !== 'presenter') return;
+  if (e.key === 'ArrowRight' || e.key === ' ') $('btnNext').click();
+  if (e.key === 'ArrowLeft') $('btnPrev').click();
+});
+window.addEventListener('resize', () => renderPage());
+$('btnDisplay').onclick = () => start('display');
+$('btnPresenter').onclick = () => start('presenter');
+</script>
+</body>
+</html>
