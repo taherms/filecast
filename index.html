@@ -127,7 +127,7 @@
 </head>
 <body>
 <header>
-  <h1><span class="star">✦</span> PDF Cast <small>v4.4</small></h1>
+  <h1><span class="star">✦</span> PDF Cast <small>v4.4.1</small></h1>
   <span id="status">Enter the same password on phone and PC.</span>
 </header>
 <main>
@@ -195,7 +195,7 @@ let displayCache = {};           // display: fileId -> {name, buf} for instant s
 let sentIds = {};                // presenter: fileId -> true once PC confirms cached
 let sendQueue = [], sending = false; // presenter: [{file, show}] sequential
 let pingTimer = null, needsResync = false, established = false;
-let pendingDisplayState = null, displayLoading = false;
+let pendingDisplayState = null, displayLoading = false, currentDisplayId = null, msgChain = Promise.resolve();
 let wakeLock = null;
 const fileId = f => f.name + ':' + f.size;
 let suppressScrollSync = false, scrollTimer = null, lastSentState = '';
@@ -316,7 +316,7 @@ async function connectLoopOnce() {
     let c;
     try { c = await tryBroker(url); } catch (e) { continue; }
     client = c;
-    client.on('message', onMessage);
+    client.on('message', (t, pl) => { msgChain = msgChain.then(() => onMessage(t, pl)).catch(() => {}); });
     client.on('close', () => {
       if (!established) return;
       if (role === 'display') setBar('Relay disconnected — reconnecting automatically…');
@@ -529,7 +529,7 @@ function sendState(force) {
   const key = s.page + ':' + s.ratio.toFixed(3) + ':' + zoom;
   if (!force && key === lastSentState) return;
   lastSentState = key;
-  publish({ type: 'state', page: s.page, ratio: s.ratio, zoom }, 0).catch(() => {});
+  publish({ type: 'state', id: activeFile >= 0 ? fileId(files[activeFile]) : null, page: s.page, ratio: s.ratio, zoom }, 0).catch(() => {});
 }
 scrollBox.addEventListener('scroll', () => {
   updatePageInfo();
@@ -558,11 +558,13 @@ function updatePageInfo() {
 async function showCached(id) {
   const entry = displayCache[id];
   if (!entry) { publish({ type: 'need', id }).catch(() => {}); return; }
-  displayLoading = true; zoom = 1;
+  displayLoading = true; currentDisplayId = id; zoom = 1;
   await loadPdf(entry.buf.slice(0));
   displayLoading = false;
   setBar(entry.name + ' — page 1 of ' + pdfDoc.numPages);
-  if (pendingDisplayState) { const st = pendingDisplayState; pendingDisplayState = null; onDisplayData(st); }
+  if (pendingDisplayState && (!pendingDisplayState.id || pendingDisplayState.id === id)) {
+    const st = pendingDisplayState; pendingDisplayState = null; onDisplayData(st);
+  }
 }
 async function onDisplayData(msg) {
   if (msg.type === 'show') {
@@ -585,11 +587,12 @@ async function onDisplayData(msg) {
     publish({ type: 'cached', id }).catch(() => {});
     if (show) await showCached(id);
   } else if (msg.type === 'clear') {
+    currentDisplayId = null;
     pdfDoc = null; pageEls = []; pagesEl.innerHTML = '';
     $('emptyMsg').style.display = 'block';
     $('emptyText').textContent = 'Waiting for the phone…';
     setBar('Phone connected ✓ Waiting for a PDF…');
-  } else if (msg.type === 'state' && (displayLoading || incoming)) {
+  } else if (msg.type === 'state' && (displayLoading || incoming || (msg.id && msg.id !== currentDisplayId))) {
     pendingDisplayState = msg;
   } else if (msg.type === 'state' && pdfDoc) {
     if (msg.zoom && Math.abs(msg.zoom - zoom) > 0.001) {
