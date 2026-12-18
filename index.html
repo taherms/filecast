@@ -127,7 +127,7 @@
 </head>
 <body>
 <header>
-  <h1><span class="star">✦</span> PDF Cast <small>v4.3</small></h1>
+  <h1><span class="star">✦</span> PDF Cast <small>v4.4</small></h1>
   <span id="status">Enter the same password on phone and PC.</span>
 </header>
 <main>
@@ -138,6 +138,9 @@
       <p class="sub">Present PDFs from any phone, display live on the PC</p>
       <label for="password">Room password — same on both devices</label>
       <input id="password" type="password" autocomplete="off" placeholder="a long passphrase">
+      <label style="display:flex;gap:8px;align-items:center;justify-content:center;text-transform:none;letter-spacing:0;margin-top:14px;cursor:pointer">
+        <input id="remember" type="checkbox"> Remember password &amp; role on this device
+      </label>
       <div class="row">
         <button id="btnDisplay">🖥️ This is the PC — Display</button>
         <button id="btnPresenter">📱 This is the phone — Presenter</button>
@@ -169,6 +172,7 @@
     </div>
   </section>
 </main>
+<button id="forgetBtn" title="Forget remembered password and role on this device" style="display:none;position:fixed;right:10px;bottom:10px;z-index:7;padding:6px 10px;border-radius:999px;border:1px solid var(--gold);background:rgba(11,61,46,.88);color:#f7efdb;font-size:11px">Forget device</button>
 <div id="displayBar">Waiting for the phone to connect and send a PDF…</div>
 
 <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
@@ -186,7 +190,14 @@ let connected = false, pongSeen = false, pendingSend = false;
 let pdfDoc = null, zoom = 1, pageEls = [], pageBase = [], observer = null;
 let files = [], activeFile = -1; // presenter only
 let fileState = {}; // presenter: index -> {page, ratio, zoom} last viewed
-let incoming = null;             // display: {name, chunks:[], total, received}
+let incoming = null;             // display: {id, name, chunks:[], total, received, show}
+let displayCache = {};           // display: fileId -> {name, buf} for instant switching
+let sentIds = {};                // presenter: fileId -> true once PC confirms cached
+let sendQueue = [], sending = false; // presenter: [{file, show}] sequential
+let pingTimer = null, needsResync = false, established = false;
+let pendingDisplayState = null, displayLoading = false;
+let wakeLock = null;
+const fileId = f => f.name + ':' + f.size;
 let suppressScrollSync = false, scrollTimer = null, lastSentState = '';
 
 // Public MQTT relays over secure WebSockets, port-443 relays first. Both
@@ -263,10 +274,22 @@ function tryBroker(url) {
   });
 }
 
+async function keepAwake() {
+  try { if ('wakeLock' in navigator) wakeLock = await navigator.wakeLock.request('screen'); } catch (e) {}
+}
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && role) keepAwake(); });
+
 async function start(chosenRole) {
   const password = $('password').value.trim();
   if (password.length < 8) { setStatus('Use a passphrase of at least 8 characters.', 'bad'); return; }
   role = chosenRole;
+  if ($('remember').checked) {
+    try { localStorage.setItem('pdfcast-remember', JSON.stringify({ password, role })); } catch (e) {}
+    $('forgetBtn').style.display = 'block';
+  } else {
+    try { localStorage.removeItem('pdfcast-remember'); } catch (e) {}
+  }
+  keepAwake();
   const room = await roomId(password);
   cryptoKey = await deriveKey(password);
   topicIn = 'pdfcast/' + room + (role === 'display' ? '/to-display' : '/to-presenter');
@@ -285,7 +308,7 @@ async function start(chosenRole) {
   connectLoop();
 }
 
-async function connectLoop() {
+async function connectLoopOnce() {
   for (let bi = 0; bi < BROKERS.length; bi++) {
     const url = BROKERS[bi];
     if (role === 'display') setBar('Trying relay ' + (bi + 1) + ' of ' + BROKERS.length + '…');
@@ -295,16 +318,18 @@ async function connectLoop() {
     client = c;
     client.on('message', onMessage);
     client.on('close', () => {
-      if (role === 'display') setBar('Relay disconnected — reconnecting…');
-      else if (connected) setStatus('Relay disconnected — reconnecting…', 'bad');
+      if (!established) return;
+      if (role === 'display') setBar('Relay disconnected — reconnecting automatically…');
+      else { connected = false; needsResync = true; setStatus('Relay disconnected — reconnecting automatically…', 'bad'); }
     });
     await new Promise(res => client.subscribe(topicIn, { qos: 1 }, () => res()));
     if (role === 'display') {
       client.options.reconnectPeriod = 2000;
-      client.on('connect', () => publish({ type: 'ready' }).catch(() => {}));
+      established = true;
+      client.on('connect', () => { setBar(pdfDoc ? 'Page ' + visiblePage() + ' of ' + pdfDoc.numPages : 'Ready — waiting for the phone…'); publish({ type: 'ready' }).catch(() => {}); });
       setBar('Ready (relay ' + (bi + 1) + ') — now tap Presenter on the phone with the same password.');
       publish({ type: 'ready' }).catch(() => {});
-      return;
+      return true;
     }
     setStatus('Relay ' + (bi + 1) + ' connected — looking for the PC display…');
     pongSeen = false;
@@ -315,13 +340,19 @@ async function connectLoop() {
     }
     if (pongSeen) {
       client.options.reconnectPeriod = 2000;
-      setInterval(() => publish({ type: 'ping' }).catch(() => {}), 10000);
-      return;
+      established = true;
+      client.on('connect', () => publish({ type: 'ping' }).catch(() => {}));
+      if (!pingTimer) pingTimer = setInterval(() => publish({ type: 'ping' }).catch(() => {}), 10000);
+      return true;
     }
     client.end(true); client = null;
   }
-  if (role === 'display') setBar('Could not reach any relay — check the PC network/firewall, then reload.');
-  else setStatus('Could not reach the PC display via any relay. Is Display open on the PC with the same password? Reload both and retry.', 'bad');
+  if (role === 'display') setBar('Could not reach any relay — retrying automatically…');
+  else setStatus('Looking for the PC display… (retrying automatically — open Display on the PC with the same password)', 'bad');
+  return false;
+}
+async function connectLoop() {
+  while (!(await connectLoopOnce())) await new Promise(r => setTimeout(r, 5000));
 }
 
 async function onMessage(topic, payload) {
@@ -334,15 +365,24 @@ async function onMessage(topic, payload) {
     } else {
       onDisplayData(msg);
     }
+  } else if (msg.type === 'cached') {
+    sentIds[msg.id] = true; renderFileList();
+    if (!sendQueue.length && !sending) setStatus('All loaded PDFs are ready on the PC ✓', 'ok');
+  } else if (msg.type === 'need') {
+    delete sentIds[msg.id]; renderFileList();
+    const f = files.find(g => fileId(g) === msg.id);
+    if (f) enqueueSend(f, true);
   } else if (msg.type === 'pong' || msg.type === 'ready') {
     pongSeen = true;
     if (!connected) {
       connected = true;
       setStatus('Connected to PC display ✓', 'ok');
-      if (pendingSend && activeFile >= 0) {
-        pendingSend = false;
-        sendPdf(files[activeFile].name, await files[activeFile].arrayBuffer())
-          .then(() => sendState(true)).catch(() => {});
+      processQueue();
+      if (needsResync && activeFile >= 0) {
+        needsResync = false;
+        const f = files[activeFile];
+        if (sentIds[fileId(f)]) { publish({ type: 'show', id: fileId(f), name: f.name }).catch(() => {}); setTimeout(() => sendState(true), 400); }
+        else enqueueSend(f, true);
       }
     }
   }
@@ -355,7 +395,7 @@ function renderFileList() {
   files.forEach((f, i) => {
     const chip = document.createElement('span'); chip.className = 'chip';
     const b = document.createElement('button');
-    b.textContent = (i === activeFile ? '● ' : '') + f.name;
+    b.textContent = (i === activeFile ? '● ' : '') + f.name + (sentIds[fileId(f)] ? ' ✓' : '');
     b.title = f.name;
     b.className = i === activeFile ? 'active' : '';
     b.onclick = () => { if (i !== activeFile) selectFile(i); };
@@ -368,6 +408,9 @@ function renderFileList() {
 }
 async function removeFile(i) {
   const wasActive = i === activeFile;
+  const removedId = fileId(files[i]);
+  delete sentIds[removedId];
+  if (connected) publish({ type: 'remove', id: removedId }).catch(() => {});
   files.splice(i, 1);
   const shifted = {};
   Object.keys(fileState).forEach(k => { const n = Number(k); if (n < i) shifted[n] = fileState[k]; else if (n > i) shifted[n - 1] = fileState[k]; });
@@ -396,7 +439,8 @@ $('files').addEventListener('change', async e => {
   });
   renderFileList();
   if (activeFile < 0 && files.length) selectFile(firstNew >= 0 ? firstNew : 0);
-  else if (picked.length) setStatus(files.length + ' PDF' + (files.length > 1 ? 's' : '') + ' loaded — tap one above to display it.', 'ok');
+  else if (picked.length) setStatus(files.length + ' PDF' + (files.length > 1 ? 's' : '') + ' loaded — preparing them on the PC in the background…', 'ok');
+  files.forEach((f, i) => { if (i !== activeFile && !sentIds[fileId(f)]) enqueueSend(f, false); });
 });
 
 async function selectFile(i) {
@@ -411,29 +455,48 @@ async function selectFile(i) {
   const buf = await files[i].arrayBuffer();
   await loadPdf(buf.slice(0));           // local preview copy
   if (saved) applyScrollState(saved.page, saved.ratio);
-  await sendPdf(files[i].name, buf);     // encrypted chunks via relay
+  if (connected && sentIds[fileId(files[i])]) {
+    await publish({ type: 'show', id: fileId(files[i]), name: files[i].name }).catch(() => {});
+    setStatus('Showing “' + files[i].name + '” on the PC ✓', 'ok');
+  } else {
+    enqueueSend(files[i], true);
+  }
   sendState(true);
 }
 
-async function sendPdf(name, buf) {
-  if (!connected) {
-    pendingSend = true;
-    setStatus('Still connecting — this PDF will send automatically once connected.');
-    return;
+function enqueueSend(file, show) {
+  const id = fileId(file);
+  if (sentIds[id] && !show) return;
+  sendQueue = sendQueue.filter(q => fileId(q.file) !== id);
+  if (show) sendQueue.unshift({ file, show }); else sendQueue.push({ file, show });
+  if (!connected) setStatus('Still connecting — PDFs will send automatically once connected.');
+  processQueue();
+}
+async function processQueue() {
+  if (sending || !connected) return;
+  sending = true;
+  while (sendQueue.length && connected) {
+    const { file, show } = sendQueue.shift();
+    await sendPdf(file, show);
   }
+  sending = false;
+}
+async function sendPdf(file, show) {
+  const name = file.name, id = fileId(file);
+  const buf = await file.arrayBuffer();
   const CHUNK = 36 * 1024, total = Math.ceil(buf.byteLength / CHUNK);
   const bar = $('sendProgress'); bar.style.display = 'block'; bar.value = 0;
   try {
-    await publish({ type: 'pdf-start', name, total, size: buf.byteLength });
+    await publish({ type: 'pdf-start', id, name, total, size: buf.byteLength, show });
     for (let i = 0; i < total; i++) {
       await publish({ type: 'pdf-chunk', index: i,
         data: b64encode(new Uint8Array(buf.slice(i * CHUNK, (i + 1) * CHUNK))) });
       bar.value = Math.round(((i + 1) / total) * 100);
     }
-    await publish({ type: 'pdf-end' });
-    setStatus('Sent “' + name + '” to the PC ✓', 'ok');
+    await publish({ type: 'pdf-end', id, show });
+    if (show) { setStatus('Sent “' + name + '” to the PC ✓', 'ok'); sendState(true); }
   } catch (e) {
-    setStatus('Send failed (' + e.message + ') — tap the PDF again to retry.', 'bad');
+    if (show) setStatus('Send failed (' + e.message + ') — tap the PDF again to retry.', 'bad');
   }
   bar.style.display = 'none';
 }
@@ -492,25 +555,42 @@ function updatePageInfo() {
 }
 
 /* ---------- display: receiving ---------- */
+async function showCached(id) {
+  const entry = displayCache[id];
+  if (!entry) { publish({ type: 'need', id }).catch(() => {}); return; }
+  displayLoading = true; zoom = 1;
+  await loadPdf(entry.buf.slice(0));
+  displayLoading = false;
+  setBar(entry.name + ' — page 1 of ' + pdfDoc.numPages);
+  if (pendingDisplayState) { const st = pendingDisplayState; pendingDisplayState = null; onDisplayData(st); }
+}
 async function onDisplayData(msg) {
-  if (msg.type === 'pdf-start') {
-    incoming = { name: msg.name, chunks: new Array(msg.total), received: 0, total: msg.total };
-    setBar('Receiving “' + msg.name + '”…');
+  if (msg.type === 'show') {
+    await showCached(msg.id);
+  } else if (msg.type === 'remove') {
+    delete displayCache[msg.id];
+  } else if (msg.type === 'pdf-start') {
+    incoming = { id: msg.id, name: msg.name, chunks: new Array(msg.total), received: 0, total: msg.total, show: msg.show !== false };
+    if (incoming.show) setBar('Receiving “' + msg.name + '”…');
   } else if (msg.type === 'pdf-chunk' && incoming) {
     incoming.chunks[msg.index] = b64decode(msg.data);
-    setBar('Receiving “' + incoming.name + '” — ' +
-      Math.round((++incoming.received / incoming.total) * 100) + '%');
+    incoming.received++;
+    if (incoming.show) setBar('Receiving “' + incoming.name + '” — ' +
+      Math.round((incoming.received / incoming.total) * 100) + '%');
   } else if (msg.type === 'pdf-end' && incoming) {
     const blob = new Blob(incoming.chunks, { type: 'application/pdf' });
-    const name = incoming.name;
-    incoming = null; zoom = 1;
-    await loadPdf(await blob.arrayBuffer());
-    setBar(name + ' — page 1 of ' + pdfDoc.numPages);
+    const { id, name, show } = incoming;
+    incoming = null;
+    displayCache[id] = { name, buf: await blob.arrayBuffer() };
+    publish({ type: 'cached', id }).catch(() => {});
+    if (show) await showCached(id);
   } else if (msg.type === 'clear') {
     pdfDoc = null; pageEls = []; pagesEl.innerHTML = '';
     $('emptyMsg').style.display = 'block';
     $('emptyText').textContent = 'Waiting for the phone…';
     setBar('Phone connected ✓ Waiting for a PDF…');
+  } else if (msg.type === 'state' && (displayLoading || incoming)) {
+    pendingDisplayState = msg;
   } else if (msg.type === 'state' && pdfDoc) {
     if (msg.zoom && Math.abs(msg.zoom - zoom) > 0.001) {
       zoom = msg.zoom;
@@ -594,6 +674,22 @@ window.addEventListener('resize', () => {
 });
 $('btnDisplay').onclick = () => start('display');
 $('btnPresenter').onclick = () => start('presenter');
+$('forgetBtn').onclick = () => {
+  try { localStorage.removeItem('pdfcast-remember'); } catch (e) {}
+  location.href = location.pathname + '?setup=1';
+};
+(function restoreRemembered() {
+  if (new URLSearchParams(location.search).has('setup')) return;
+  try {
+    const saved = JSON.parse(localStorage.getItem('pdfcast-remember') || 'null');
+    if (saved && saved.password && (saved.role === 'display' || saved.role === 'presenter')) {
+      $('password').value = saved.password;
+      $('remember').checked = true;
+      setStatus('Welcome back — reconnecting as ' + saved.role + '…');
+      setTimeout(() => start(saved.role), 500);
+    }
+  } catch (e) {}
+})();
 </script>
 </body>
 </html>
