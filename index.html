@@ -32,7 +32,7 @@
 </style>
 </head>
 <body>
-<header><h1>📄 PDF Cast <small style="color:var(--muted);font-size:12px">v3</small></h1><span id="status">Enter the same password on phone and PC.</span></header>
+<header><h1>📄 PDF Cast <small style="color:var(--muted);font-size:12px">v3.1</small></h1><span id="status">Enter the same password on phone and PC.</span></header>
 <main>
   <section class="card" id="setupCard">
     <label for="password">Room password (same on both devices — use a long passphrase)</label>
@@ -89,9 +89,11 @@ let incoming = null;             // display: {name, chunks:[], total, received}
 // AES-GCM encrypted with a key derived from the passphrase before publishing,
 // so the relay only ever sees ciphertext.
 const BROKERS = [
+  'wss://mqtt.eclipseprojects.io:443/mqtt',
+  'wss://mqtt.iotbhai.io:443/',
   'wss://broker.emqx.io:8084/mqtt',
   'wss://broker.hivemq.com:8884/mqtt',
-  'wss://test.mosquitto.org:8081/mqtt',
+  'wss://test.mosquitto.org:8081/',
 ];
 
 function setStatus(msg, cls) { statusEl.textContent = msg; statusEl.className = cls || ''; }
@@ -177,7 +179,10 @@ async function start(chosenRole) {
 }
 
 async function connectLoop() {
-  for (const url of BROKERS) {
+  for (let bi = 0; bi < BROKERS.length; bi++) {
+    const url = BROKERS[bi];
+    if (role === 'display') setBar('Trying relay ' + (bi + 1) + ' of ' + BROKERS.length + '…');
+    else setStatus('Trying relay ' + (bi + 1) + ' of ' + BROKERS.length + '…');
     let c;
     try { c = await tryBroker(url); } catch (e) { continue; }
     client = c;
@@ -190,10 +195,11 @@ async function connectLoop() {
     if (role === 'display') {
       client.options.reconnectPeriod = 2000;
       client.on('connect', () => publish({ type: 'ready' }).catch(() => {}));
-      setBar('Ready — now tap Presenter on the phone with the same password.');
+      setBar('Ready (relay ' + (bi + 1) + ') — now tap Presenter on the phone with the same password.');
       publish({ type: 'ready' }).catch(() => {});
       return;
     }
+    setStatus('Relay ' + (bi + 1) + ' connected — looking for the PC display…');
     // Presenter: ping until the display answers on this relay.
     pongSeen = false;
     const deadline = Date.now() + 9000;
