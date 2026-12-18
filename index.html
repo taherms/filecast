@@ -203,7 +203,7 @@
 </head>
 <body>
 <header>
-  <h1><span class="star">✦</span> PDF Cast <small id="appVersion">v6.2</small></h1>
+  <h1><span class="star">✦</span> PDF Cast <small id="appVersion">v6.3</small></h1>
   <span id="status">Enter the same password on phone and PC.</span>
   <button id="aboutBtn" title="About PDF Cast" aria-label="About PDF Cast">ⓘ</button>
 </header>
@@ -280,7 +280,7 @@
 <div id="aboutOverlay"><div id="aboutCard">
   <div class="ornament">✦ ✦ ✦</div>
   <h3>PDF Cast</h3>
-  <p class="ver">Version <span id="aboutVersion">v6.2</span> · Free &amp; open source</p>
+  <p class="ver">Version <span id="aboutVersion">v6.3</span> · Free &amp; open source</p>
   <p>Present PDFs, photos, video, audio and documents from any phone — displayed live on the PC, even on different networks.</p>
   <ul>
     <li>📄 PDF · 🖼️ Image · 🎬 Video · 🎵 Audio</li>
@@ -317,6 +317,7 @@ let sentIds = {};                // presenter: fileId -> true once PC confirms c
 let sendQueue = [], sending = false; // presenter: [{file, show}] sequential
 let pingTimer = null, needsResync = false, established = false;
 let connectGen = 0, lastPongAt = 0, watchdogTimer = null;
+const haveWaiters = {};
 let pendingDisplayState = null, displayLoading = false, currentDisplayId = null, msgChain = Promise.resolve();
 let wakeLock = null;
 let frozen = false, blanked = false, pointerMode = false, inverted = false, rotation = 0;
@@ -553,6 +554,9 @@ async function onMessage(topic, payload) {
     } else {
       onDisplayData(msg);
     }
+  } else if (msg.type === 'have') {
+    lastPongAt = Date.now();
+    if (haveWaiters[msg.id]) { haveWaiters[msg.id](new Set(msg.indices || [])); delete haveWaiters[msg.id]; }
   } else if (msg.type === 'progress') {
     lastPongAt = Date.now();
     if (activeFile >= 0 && fileId(files[activeFile]) === msg.id)
@@ -903,21 +907,66 @@ async function processQueue() {
   }
   sending = false;
 }
-async function sendPdf(file, show) {
+/* Lazy loading for big media: a small optimized preview/poster is sent and
+   shown on the PC in seconds; the full original follows in the background
+   and swaps in when ready. Interrupted transfers resume missing chunks. */
+async function makePreview(file, kind) {
+  try {
+    let src, w, h, cleanup = () => {};
+    if (kind === 'image') {
+      src = await createImageBitmap(file); w = src.width; h = src.height;
+    } else {
+      const url = URL.createObjectURL(file);
+      const v = document.createElement('video');
+      v.muted = true; v.playsInline = true; v.preload = 'auto'; v.src = url;
+      await new Promise((res, rej) => { v.onloadeddata = res; v.onerror = rej; setTimeout(rej, 8000); });
+      try { v.currentTime = Math.min(0.5, (v.duration || 1) / 2); await new Promise(r => { v.onseeked = r; setTimeout(r, 2000); }); } catch (e) {}
+      src = v; w = v.videoWidth; h = v.videoHeight;
+      cleanup = () => URL.revokeObjectURL(url);
+    }
+    if (!w || !h) { cleanup(); return null; }
+    const scale = Math.min(1, 1600 / Math.max(w, h));
+    const cv = document.createElement('canvas');
+    cv.width = Math.round(w * scale); cv.height = Math.round(h * scale);
+    cv.getContext('2d').drawImage(src, 0, 0, cv.width, cv.height);
+    cleanup();
+    const blob = await new Promise(r => cv.toBlob(r, 'image/jpeg', 0.82));
+    if (!blob || blob.size > 900 * 1024) return null;
+    return { name: file.name + ' (preview)', type: 'image/jpeg', size: blob.size,
+             arrayBuffer: () => blob.arrayBuffer() };
+  } catch (e) { return null; }
+}
+async function sendPdf(file, show, opts) {
+  opts = opts || {};
   const name = file.name, id = fileId(file);
+  const kind = fileKind(name, file.type);
+  let previewId = null;
+  if (show && !opts.previewFor && file.size > 2 * 1024 * 1024 && (kind === 'image' || kind === 'video') && !sentIds[id]) {
+    setStatus('Preparing quick preview of “' + name + '”…');
+    const preview = await makePreview(file, kind);
+    if (preview) {
+      previewId = fileId(preview);
+      await sendPdf(preview, true, { previewFor: id });
+      setStatus('Preview on PC ✓ — full ' + (kind === 'video' ? 'video' : 'image') + ' loading in background…');
+    }
+  }
   const buf = await file.arrayBuffer();
   const CHUNK = buf.byteLength > 2 * 1024 * 1024 ? 16 * 1024 : 36 * 1024, total = Math.ceil(buf.byteLength / CHUNK);
   const bar = $('sendProgress'); bar.style.display = 'block'; bar.value = 0;
   try {
-    await publish({ type: 'pdf-start', id, name, total, size: buf.byteLength, show, kind: fileKind(name, file.type), mime: file.type || '' });
+    const havePromise = new Promise(res => { haveWaiters[id] = res; setTimeout(() => res(new Set()), 900); });
+    await publish({ type: 'pdf-start', id, name, total, chunk: CHUNK, size: buf.byteLength, show, kind, mime: file.type || '', previewId });
+    const have = await havePromise;
+    if (have.size) setStatus('Resuming “' + name + '” — PC already has ' + Math.round((have.size / total) * 100) + '% ✓');
     for (let i = 0; i < total; i++) {
+      if (have.has(i)) { bar.value = Math.round(((i + 1) / total) * 100); continue; }
       await publish({ type: 'pdf-chunk', index: i,
         data: b64encode(new Uint8Array(buf.slice(i * CHUNK, (i + 1) * CHUNK))) });
       bar.value = Math.round(((i + 1) / total) * 100);
       if (show && total > 40 && i % 20 === 0) setStatus('Sending “' + name + '” to the PC… ' + bar.value + '%');
       if (i % 8 === 7) await new Promise(r => setTimeout(r, 20)); // pace large transfers so the relay does not drop us
     }
-    await publish({ type: 'pdf-end', id, show });
+    await publish({ type: 'pdf-end', id, show, previewId });
     if (show) { setStatus('Sent “' + name + '” to the PC ✓', 'ok'); sendState(true); sendView(true); }
     bar.style.display = 'none';
     return true;
@@ -1005,22 +1054,30 @@ async function onDisplayData(msg) {
   } else if (msg.type === 'remove') {
     delete displayCache[msg.id];
   } else if (msg.type === 'pdf-start') {
-    incoming = { id: msg.id, name: msg.name, chunks: new Array(msg.total), received: 0, total: msg.total, show: msg.show !== false, kind: msg.kind || fileKind(msg.name, msg.mime), mime: msg.mime || '' };
-    if (incoming.show) setBar('Receiving “' + msg.name + '”…');
+    if (!(incoming && incoming.id === msg.id && incoming.total === msg.total && incoming.chunk === msg.chunk)) {
+      incoming = { id: msg.id, name: msg.name, chunks: new Array(msg.total), received: 0, total: msg.total, chunk: msg.chunk, show: msg.show !== false, kind: msg.kind || fileKind(msg.name, msg.mime), mime: msg.mime || '', previewId: msg.previewId || null };
+    } else {
+      incoming.show = msg.show !== false; incoming.previewId = msg.previewId || incoming.previewId;
+    }
+    const indices = [];
+    incoming.chunks.forEach((c, i) => { if (c) indices.push(i); });
+    publish({ type: 'have', id: msg.id, indices }).catch(() => {});
+    if (incoming.show && !incoming.previewId) setBar('Receiving “' + msg.name + '”…');
+    else if (incoming.previewId) setBar('Preview shown ✓ Full file loading… ' + Math.round((incoming.received / incoming.total) * 100) + '%');
   } else if (msg.type === 'pdf-chunk' && incoming) {
+    if (!incoming.chunks[msg.index]) incoming.received++;
     incoming.chunks[msg.index] = b64decode(msg.data);
-    incoming.received++;
     if (incoming.received % 20 === 0 || incoming.received === incoming.total)
       publish({ type: 'progress', id: incoming.id, received: incoming.received, total: incoming.total }, 0).catch(() => {});
     if (incoming.show) setBar('Receiving “' + incoming.name + '” — ' +
       Math.round((incoming.received / incoming.total) * 100) + '%');
   } else if (msg.type === 'pdf-end' && incoming) {
     const blob = new Blob(incoming.chunks, { type: 'application/pdf' });
-    const { id, name, show, kind, mime } = incoming;
+    const { id, name, show, kind, mime, previewId } = incoming;
     incoming = null;
     displayCache[id] = { name, kind, mime, buf: await blob.arrayBuffer() };
     publish({ type: 'cached', id }).catch(() => {});
-    if (show) await showCached(id);
+    if (show || (previewId && currentDisplayId === previewId) || (msg.previewId && currentDisplayId === msg.previewId)) await showCached(id);
   } else if (msg.type === 'clear') {
     currentDisplayId = null;
     document.body.classList.remove('has-pdf');
