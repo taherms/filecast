@@ -32,7 +32,7 @@
 </style>
 </head>
 <body>
-<header><h1>📄 PDF Cast <small style="color:var(--muted);font-size:12px">v3.1</small></h1><span id="status">Enter the same password on phone and PC.</span></header>
+<header><h1>📄 PDF Cast <small style="color:var(--muted);font-size:12px">v3.2</small></h1><span id="status">Enter the same password on phone and PC.</span></header>
 <main>
   <section class="card" id="setupCard">
     <label for="password">Room password (same on both devices — use a long passphrase)</label>
@@ -223,7 +223,7 @@ async function onMessage(topic, payload) {
   try { msg = await decryptMsg(payload.toString()); } catch (e) { return; }
   if (role === 'display') {
     if (msg.type === 'ping') {
-      setBar('Phone connected ✓ Waiting for a PDF…');
+      if (!pdfDoc && !incoming) setBar('Phone connected ✓ Waiting for a PDF…');
       publish({ type: 'pong' }).catch(() => {});
     } else {
       onDisplayData(msg);
