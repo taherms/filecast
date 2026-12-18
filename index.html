@@ -33,7 +33,7 @@
   header h1{font-family:Marcellus,serif; font-weight:400; font-size:18px; letter-spacing:.04em; margin:0; white-space:nowrap}
   header h1 .star{color:var(--gold-soft)}
   header h1 small{font-size:11px; color:var(--gold-soft); letter-spacing:.08em}
-  #status{font-size:12.5px; color:#e9dfc6; white-space:nowrap; overflow:hidden; text-overflow:ellipsis}
+  #status{flex:1 1 auto;min-width:0;font-size:12.5px; color:#e9dfc6; white-space:nowrap; overflow:hidden; text-overflow:ellipsis}
   #status.ok{color:#a9e5c3} #status.bad{color:#ffb3a7}
   main{flex:1 1 auto; min-height:0; display:flex; flex-direction:column}
   /* setup card: Fatemi arch */
@@ -183,13 +183,25 @@
   body.display #mediaStage iframe.stageFrame{height:calc(100dvh - 20px)}
   #playOverlay{position:absolute;inset:0;display:none;align-items:center;justify-content:center;z-index:9;background:rgba(8,31,23,.45)}
   #playOverlay button{font-size:19px;padding:16px 30px;border-radius:999px;border:1px solid var(--gold);background:rgba(11,61,46,.94);color:#f7efdb}
+  #aboutBtn{flex:0 0 auto;width:30px;height:30px;border-radius:999px;border:1px solid var(--gold);background:transparent;color:#f7efdb;font-size:16px;line-height:1}
+  #aboutOverlay{position:fixed;inset:0;z-index:40;display:none;align-items:center;justify-content:center;background:rgba(8,31,23,.72);padding:16px;box-sizing:border-box}
+  #aboutCard{background:var(--paper);border:1px solid var(--gold);border-radius:18px;box-shadow:0 0 0 4px rgba(201,162,39,.15),0 18px 50px rgba(0,0,0,.35);padding:24px 22px;max-width:440px;width:100%;max-height:88dvh;overflow:auto;text-align:center;color:var(--ink)}
+  #aboutCard .ornament{color:var(--gold);letter-spacing:.5em}
+  #aboutCard h3{font-family:Marcellus,serif;color:var(--emerald);font-size:30px;margin:6px 0 2px;font-weight:400}
+  #aboutCard .ver{color:var(--muted);font-size:13px;margin:0 0 14px}
+  #aboutCard .dev{font-family:Marcellus,serif;font-size:18px;color:var(--emerald);margin:10px 0 2px}
+  #aboutCard p{font-size:13.5px;line-height:1.55;color:#4a4336;margin:8px 0}
+  #aboutCard ul{text-align:left;font-size:13.5px;line-height:1.6;color:#4a4336;margin:10px 0;padding-left:20px}
+  #aboutCard a{color:var(--emerald2);font-weight:600}
+  #aboutCard .closeBtn{margin-top:14px;padding:11px 34px;border-radius:999px;border:1px solid var(--gold);background:var(--emerald);color:#f7efdb;font-size:15px}
   #timer{flex:0 0 auto;font-size:12.5px;color:var(--emerald);font-variant-numeric:tabular-nums}
 </style>
 </head>
 <body>
 <header>
-  <h1><span class="star">✦</span> PDF Cast <small>v6.0</small></h1>
+  <h1><span class="star">✦</span> PDF Cast <small id="appVersion">v6.1</small></h1>
   <span id="status">Enter the same password on phone and PC.</span>
+  <button id="aboutBtn" title="About PDF Cast" aria-label="About PDF Cast">ⓘ</button>
 </header>
 <main>
   <div id="setupWrap">
@@ -258,6 +270,25 @@
 <div id="qrOverlay"><div id="qrCard"><h3>✦ Scan to present</h3><div id="qrBox"></div><p id="qrStatus">Waiting for the phone…</p><p>Scan with the phone camera — it connects automatically,<br>no password needed on the phone.</p><p style="font-size:12px">Or open this page on the phone and enter the same<br>room password manually. Tap anywhere to hide this QR.</p></div></div>
 <div id="displayBar">Waiting for the phone to connect and send a file…</div>
 
+
+<div id="aboutOverlay"><div id="aboutCard">
+  <div class="ornament">✦ ✦ ✦</div>
+  <h3>PDF Cast</h3>
+  <p class="ver">Version <span id="aboutVersion">v6.1</span> · Free &amp; open source</p>
+  <p>Present PDFs, photos, video, audio and documents from any phone — displayed live on the PC, even on different networks.</p>
+  <ul>
+    <li>📄 PDF · 🖼️ Image · 🎬 Video · 🎵 Audio</li>
+    <li>📝 Word · 📊 Excel · 📽️ PowerPoint · 🗒️ Text</li>
+    <li>▦ QR scan connects the phone automatically</li>
+    <li>❄ Freeze · ✦ Blank · ◎ Pointer · 🔍 Search</li>
+    <li>🔒 End-to-end encrypted — the room password names the room and encrypts everything through the relay</li>
+  </ul>
+  <p class="dev">Developed by Taher Shabbiri</p>
+  <p>Hakimi iTech · Mississauga, Canada<br>
+  <a href="https://github.com/taherms/pdf-cast" target="_blank" rel="noopener">github.com/taherms/pdf-cast</a></p>
+  <p style="font-size:12px;color:var(--muted)">Fatemi emerald &amp; gold design · Works in any modern browser · Add to Home screen to install</p>
+  <button class="closeBtn" id="aboutClose">Close</button>
+</div></div>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
 <script src="https://unpkg.com/mqtt@5.10.1/dist/mqtt.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
@@ -465,7 +496,7 @@ async function onMessage(topic, payload) {
     }
   } else if (msg.type === 'cached') {
     sentIds[msg.id] = true; renderFileList();
-    if (!sendQueue.length && !sending) setStatus('All loaded PDFs are ready on the PC ✓', 'ok');
+    if (!sendQueue.length && !sending) setStatus('All loaded files are ready on the PC ✓', 'ok');
   } else if (msg.type === 'need') {
     delete sentIds[msg.id]; renderFileList();
     const f = files.find(g => fileId(g) === msg.id);
@@ -1270,6 +1301,12 @@ $('toolClearSaved').onclick = async () => {
     setStatus('Saved files cleared from this phone.', 'ok');
   } catch (e) { setStatus('Could not clear saved PDFs.', 'bad'); }
 };
+/* About menu */
+$('aboutVersion').textContent = $('appVersion').textContent;
+$('aboutBtn').onclick = () => { $('aboutOverlay').style.display = 'flex'; };
+$('aboutClose').onclick = () => { $('aboutOverlay').style.display = 'none'; };
+$('aboutOverlay').addEventListener('click', e => { if (e.target === $('aboutOverlay')) $('aboutOverlay').style.display = 'none'; });
+
 /* QR join on display: QR carries the room password in the URL fragment
    (never sent to a server), so scanning connects the phone directly.
    Manual password entry on the phone still works as an alternative. */
