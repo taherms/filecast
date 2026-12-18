@@ -4,6 +4,9 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>PDF Cast — phone presents, PC displays</title>
+<link rel="manifest" href="manifest.webmanifest">
+<meta name="theme-color" content="#0b3d2e">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Marcellus&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
 <style>
@@ -123,11 +126,35 @@
     background:rgba(11,61,46,.88); border:1px solid var(--gold);
   }
   body.display #displayBar{display:block}
+  #toolsBar{flex:0 0 auto;display:none;gap:6px;padding:6px 10px;overflow-x:auto;scrollbar-width:none;background:rgba(255,253,247,.95);border-bottom:1px solid var(--line)}
+  #toolsBar::-webkit-scrollbar{display:none}
+  #toolsBar button{flex:0 0 auto;padding:6px 11px;border-radius:999px;border:1px solid var(--line);background:#fff;font-size:12.5px;color:var(--ink)}
+  #toolsBar button.on{background:var(--emerald);color:#f7efdb;border-color:var(--gold)}
+  #toolsBtn{flex:0 0 auto;padding:7px 11px;border-radius:999px;border:1px solid var(--line);background:#fff;font-size:13px}
+  body.invert .page canvas{filter:invert(1) hue-rotate(180deg)}
+  #blankOverlay{position:fixed;inset:0;z-index:20;display:none;align-items:center;justify-content:center;flex-direction:column;gap:10px;background:radial-gradient(circle at 50% 35%,#14532d,#081f17 75%);color:#f7efdb;font-family:Marcellus,serif}
+  #blankOverlay .big{font-size:42px;color:var(--gold-soft)}
+  #blankOverlay .name{font-size:28px;letter-spacing:.06em}
+  #pointerDot{position:fixed;z-index:15;width:22px;height:22px;margin:-11px 0 0 -11px;border-radius:50%;display:none;pointer-events:none;background:radial-gradient(circle,#fff8e2 0,#e6cf8a 35%,rgba(201,162,39,.55) 65%,transparent 75%);box-shadow:0 0 18px 6px rgba(201,162,39,.65)}
+  #thumbStrip{position:absolute;left:0;right:0;bottom:0;z-index:8;display:none;gap:8px;padding:10px;overflow-x:auto;background:rgba(11,61,46,.94);border-top:1px solid var(--gold)}
+  #thumbStrip .thumb{flex:0 0 auto;text-align:center;color:#f7efdb;font-size:11px;cursor:pointer}
+  #thumbStrip canvas{display:block;width:72px;background:#fff;border-radius:3px;border:1px solid var(--gold-soft)}
+  #outlineBox{position:absolute;top:8px;right:8px;z-index:9;display:none;max-width:min(320px,86vw);max-height:70%;overflow:auto;background:var(--paper);border:1px solid var(--gold);border-radius:12px;padding:10px;box-shadow:0 12px 32px rgba(0,0,0,.25)}
+  #outlineBox button{display:block;width:100%;text-align:left;border:0;background:transparent;padding:7px 8px;font-size:13px;border-radius:8px}
+  #outlineBox button:active{background:#f3e5bb}
+  #qrBtn{display:none;position:fixed;left:10px;bottom:10px;z-index:7;padding:6px 12px;border-radius:999px;border:1px solid var(--gold);background:rgba(11,61,46,.88);color:#f7efdb;font-size:12px}
+  body.display #qrBtn{display:block}
+  #qrOverlay{position:fixed;inset:0;z-index:21;display:none;align-items:center;justify-content:center;background:rgba(8,31,23,.82)}
+  #qrCard{background:var(--paper);border:1px solid var(--gold);border-radius:18px;padding:22px;text-align:center;max-width:92vw}
+  #qrCard h3{font-family:Marcellus,serif;color:var(--emerald);margin:0 0 6px;font-weight:400}
+  #qrCard p{color:var(--muted);font-size:13px;margin:8px 0 0;word-break:break-all}
+  #qrBox{display:flex;justify-content:center;margin:10px 0}
+  #timer{flex:0 0 auto;font-size:12.5px;color:var(--emerald);font-variant-numeric:tabular-nums}
 </style>
 </head>
 <body>
 <header>
-  <h1><span class="star">✦</span> PDF Cast <small>v4.4.1</small></h1>
+  <h1><span class="star">✦</span> PDF Cast <small>v5.0</small></h1>
   <span id="status">Enter the same password on phone and PC.</span>
 </header>
 <main>
@@ -153,9 +180,23 @@
     <button id="pickBtn">＋ PDFs</button>
     <input id="files" type="file" accept="application/pdf,.pdf" multiple>
     <div id="fileList"></div>
+    <span id="timer" title="Session timer — tap to reset"></span>
+    <button id="toolsBtn" title="Presenter tools">⚙ Tools</button>
     <progress id="sendProgress" max="100" value="0"></progress>
   </div>
 
+  <div id="toolsBar">
+    <button id="toolFreeze">❄ Freeze</button>
+    <button id="toolBlank">✦ Blank PC</button>
+    <button id="toolPointer">◎ Pointer</button>
+    <button id="toolThumbs">▦ Pages</button>
+    <button id="toolSearch">🔍 Search</button>
+    <button id="toolOutline">☰ Outline</button>
+    <button id="toolFitH">↕ Fit height</button>
+    <button id="toolRotate">⟳ Rotate</button>
+    <button id="toolInvert">◐ Invert</button>
+    <button id="toolClearSaved">🗑 Saved PDFs</button>
+  </div>
   <section id="viewerWrap">
     <div id="scrollBox">
       <div id="emptyMsg"><span class="star">✦</span><br><span id="emptyText">Waiting…</span></div>
@@ -170,13 +211,20 @@
       <button id="btnZoomFit" title="Fit width" style="font-size:12.5px">Fit</button>
       <button id="btnZoomIn" title="Zoom in">+</button>
     </div>
+    <div id="thumbStrip"></div>
+    <div id="outlineBox"></div>
   </section>
 </main>
 <button id="forgetBtn" title="Forget remembered password and role on this device" style="display:none;position:fixed;right:10px;bottom:10px;z-index:7;padding:6px 10px;border-radius:999px;border:1px solid var(--gold);background:rgba(11,61,46,.88);color:#f7efdb;font-size:11px">Forget device</button>
+<div id="blankOverlay"><div class="big">✦ ✦ ✦</div><div class="name">PDF Cast</div></div>
+<div id="pointerDot"></div>
+<button id="qrBtn">▦ QR join</button>
+<div id="qrOverlay"><div id="qrCard"><h3>Scan to present</h3><div id="qrBox"></div><p id="qrLink"></p><p>Then enter the same room password.</p></div></div>
 <div id="displayBar">Waiting for the phone to connect and send a PDF…</div>
 
 <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
 <script src="https://unpkg.com/mqtt@5.10.1/dist/mqtt.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
 <script>
 'use strict';
 pdfjsLib.GlobalWorkerOptions.workerSrc =
@@ -197,6 +245,8 @@ let sendQueue = [], sending = false; // presenter: [{file, show}] sequential
 let pingTimer = null, needsResync = false, established = false;
 let pendingDisplayState = null, displayLoading = false, currentDisplayId = null, msgChain = Promise.resolve();
 let wakeLock = null;
+let frozen = false, blanked = false, pointerMode = false, inverted = false, rotation = 0;
+let currentBuf = null, sessionStart = null, timerInt = null, searchHits = [], searchIdx = -1, searchTerm = '';
 const fileId = f => f.name + ':' + f.size;
 let suppressScrollSync = false, scrollTimer = null, lastSentState = '';
 
@@ -302,6 +352,10 @@ async function start(chosenRole) {
     setBar('Connecting to relay…');
   } else {
     $('presenterBar').style.display = 'flex';
+    sessionStart = Date.now();
+    if (!timerInt) timerInt = setInterval(updateTimer, 1000);
+    updateTimer();
+    restoreSavedPdfs();
     $('emptyText').textContent = 'Pick your PDFs with the ＋ PDFs button.';
     setStatus('Connecting via relay…');
   }
@@ -359,7 +413,11 @@ async function onMessage(topic, payload) {
   let msg;
   try { msg = await decryptMsg(payload.toString()); } catch (e) { return; }
   if (role === 'display') {
-    if (msg.type === 'ping') {
+    if (msg.type === 'blank') {
+      $('blankOverlay').style.display = msg.on ? 'flex' : 'none';
+    } else if (msg.type === 'pointer') {
+      showPointer(msg);
+    } else if (msg.type === 'ping') {
       if (!pdfDoc && !incoming) setBar('Phone connected ✓ Waiting for a PDF…');
       publish({ type: 'pong' }).catch(() => {});
     } else {
@@ -437,6 +495,7 @@ $('files').addEventListener('change', async e => {
       files.push(f);
     }
   });
+  picked.forEach(f => savePdfToDevice(f));
   renderFileList();
   if (activeFile < 0 && files.length) selectFile(firstNew >= 0 ? firstNew : 0);
   else if (picked.length) setStatus(files.length + ' PDF' + (files.length > 1 ? 's' : '') + ' loaded — preparing them on the PC in the background…', 'ok');
@@ -446,16 +505,24 @@ $('files').addEventListener('change', async e => {
 async function selectFile(i) {
   if (pdfDoc && activeFile >= 0 && activeFile !== i) {
     const s = scrollState();
-    fileState[activeFile] = { page: s.page, ratio: s.ratio, zoom };
+    fileState[activeFile] = { page: s.page, ratio: s.ratio, zoom, rotation, inverted };
   }
   activeFile = i;
   const saved = fileState[i];
   zoom = saved ? saved.zoom : 1;
+  rotation = saved ? (saved.rotation || 0) : 0;
+  inverted = saved ? !!saved.inverted : false;
+  document.body.classList.toggle('invert', inverted);
+  $('toolInvert').classList.toggle('on', inverted);
   renderFileList();
   const buf = await files[i].arrayBuffer();
+  currentBuf = buf;
   await loadPdf(buf.slice(0));           // local preview copy
   if (saved) applyScrollState(saved.page, saved.ratio);
-  if (connected && sentIds[fileId(files[i])]) {
+  if (frozen) {
+    setStatus('Frozen ❄ — PC still shows the previous view. Unfreeze to update it.', 'ok');
+    if (!sentIds[fileId(files[i])]) enqueueSend(files[i], false);
+  } else if (connected && sentIds[fileId(files[i])]) {
     await publish({ type: 'show', id: fileId(files[i]), name: files[i].name }).catch(() => {});
     setStatus('Showing “' + files[i].name + '” on the PC ✓', 'ok');
   } else {
@@ -524,12 +591,12 @@ function visiblePage() {
   return pageEls.length || 1;
 }
 function sendState(force) {
-  if (role !== 'presenter' || !connected || !pdfDoc) return;
+  if (role !== 'presenter' || !connected || !pdfDoc || frozen) return;
   const s = scrollState();
   const key = s.page + ':' + s.ratio.toFixed(3) + ':' + zoom;
   if (!force && key === lastSentState) return;
   lastSentState = key;
-  publish({ type: 'state', id: activeFile >= 0 ? fileId(files[activeFile]) : null, page: s.page, ratio: s.ratio, zoom }, 0).catch(() => {});
+  publish({ type: 'state', id: activeFile >= 0 ? fileId(files[activeFile]) : null, page: s.page, ratio: s.ratio, zoom, rotation, inverted }, 0).catch(() => {});
 }
 scrollBox.addEventListener('scroll', () => {
   updatePageInfo();
@@ -595,6 +662,17 @@ async function onDisplayData(msg) {
   } else if (msg.type === 'state' && (displayLoading || incoming || (msg.id && msg.id !== currentDisplayId))) {
     pendingDisplayState = msg;
   } else if (msg.type === 'state' && pdfDoc) {
+    if (typeof msg.inverted === 'boolean') { inverted = msg.inverted; document.body.classList.toggle('invert', inverted); }
+    if (typeof msg.rotation === 'number' && msg.rotation !== rotation && currentDisplayId && displayCache[currentDisplayId]) {
+      rotation = msg.rotation;
+      const keep = { page: msg.page, ratio: msg.ratio, zoom: msg.zoom };
+      displayLoading = true;
+      await loadPdf(displayCache[currentDisplayId].buf.slice(0));
+      displayLoading = false;
+      if (keep.zoom) { zoom = keep.zoom; layoutPages(); }
+      applyScrollState(keep.page, keep.ratio || 0);
+      return;
+    }
     if (msg.zoom && Math.abs(msg.zoom - zoom) > 0.001) {
       zoom = msg.zoom;
       layoutPages();
@@ -614,7 +692,7 @@ async function loadPdf(buf) {
   pagesEl.innerHTML = ''; pageEls = []; pageBase = [];
   for (let i = 1; i <= pdfDoc.numPages; i++) {
     const page = await pdfDoc.getPage(i);
-    const vp = page.getViewport({ scale: 1 });
+    const vp = page.getViewport({ scale: 1, rotation });
     pageBase.push({ w: vp.width, h: vp.height });
     const wrap = document.createElement('div');
     wrap.className = 'page'; wrap.dataset.page = i;
@@ -641,13 +719,13 @@ function layoutPages() {
 }
 async function renderPageEl(wrap) {
   const i = Number(wrap.dataset.page);
-  const stamp = zoom + ':' + wrap.clientWidth;
+  const stamp = zoom + ':' + wrap.clientWidth + ':' + rotation;
   if (wrap.dataset.rendered === stamp) return;
   wrap.dataset.rendered = stamp;
   const page = await pdfDoc.getPage(i);
   const dpr = Math.min(window.devicePixelRatio || 1, 2);
   const scale = (wrap.clientWidth / pageBase[i - 1].w) * dpr;
-  const viewport = page.getViewport({ scale });
+  const viewport = page.getViewport({ scale, rotation });
   const canvas = wrap.querySelector('canvas');
   canvas.width = viewport.width; canvas.height = viewport.height;
   try { await page.render({ canvasContext: canvas.getContext('2d'), viewport }).promise; }
@@ -675,12 +753,235 @@ window.addEventListener('resize', () => {
   clearTimeout(resizeTimer);
   resizeTimer = setTimeout(() => { const s = scrollState(); layoutPages(); applyScrollState(s.page, s.ratio); }, 180);
 });
+/* ---------- presenter tools (v5) ---------- */
+function updateTimer() {
+  if (!sessionStart) return;
+  const sec = Math.floor((Date.now() - sessionStart) / 1000);
+  const h = Math.floor(sec / 3600), m = Math.floor(sec % 3600 / 60), ss = sec % 60;
+  $('timer').textContent = (h ? h + ':' : '') + String(m).padStart(2, '0') + ':' + String(ss).padStart(2, '0');
+}
+$('timer').onclick = () => { sessionStart = Date.now(); updateTimer(); };
+$('toolsBtn').onclick = () => {
+  const bar = $('toolsBar');
+  bar.style.display = bar.style.display === 'flex' ? 'none' : 'flex';
+};
+$('toolFreeze').onclick = async () => {
+  frozen = !frozen;
+  $('toolFreeze').classList.toggle('on', frozen);
+  $('toolFreeze').textContent = frozen ? '❄ Frozen' : '❄ Freeze';
+  if (frozen) { setStatus('Frozen ❄ — scroll/switch privately; PC unchanged.', 'ok'); return; }
+  setStatus('Unfrozen — PC updated ✓', 'ok');
+  if (activeFile >= 0 && connected) {
+    const f = files[activeFile];
+    if (sentIds[fileId(f)]) await publish({ type: 'show', id: fileId(f), name: f.name }).catch(() => {});
+    else enqueueSend(f, true);
+    setTimeout(() => sendState(true), 350);
+  }
+};
+$('toolBlank').onclick = () => {
+  blanked = !blanked;
+  $('toolBlank').classList.toggle('on', blanked);
+  if (connected) publish({ type: 'blank', on: blanked }).catch(() => {});
+  setStatus(blanked ? 'PC blanked ✦' : 'PC showing again ✓', 'ok');
+};
+$('toolPointer').onclick = () => {
+  pointerMode = !pointerMode;
+  $('toolPointer').classList.toggle('on', pointerMode);
+  scrollBox.style.touchAction = pointerMode ? 'none' : '';
+  setStatus(pointerMode ? 'Pointer on ◎ — touch-drag on the PDF to point on the PC.' : 'Pointer off.', 'ok');
+  if (!pointerMode && connected) publish({ type: 'pointer', on: false }, 0).catch(() => {});
+};
+let lastPointerSend = 0;
+function pointerEvent(e) {
+  if (!pointerMode || role !== 'presenter' || !pdfDoc) return;
+  const now = Date.now();
+  if (now - lastPointerSend < 50) return;
+  lastPointerSend = now;
+  for (let i = 0; i < pageEls.length; i++) {
+    const r = pageEls[i].getBoundingClientRect();
+    if (e.clientY >= r.top && e.clientY <= r.bottom && e.clientX >= r.left && e.clientX <= r.right) {
+      if (connected) publish({ type: 'pointer', on: true, id: activeFile >= 0 ? fileId(files[activeFile]) : null,
+        page: i + 1, x: (e.clientX - r.left) / r.width, y: (e.clientY - r.top) / r.height }, 0).catch(() => {});
+      return;
+    }
+  }
+}
+scrollBox.addEventListener('pointerdown', pointerEvent);
+scrollBox.addEventListener('pointermove', e => { if (e.buttons || e.pointerType === 'touch') pointerEvent(e); });
+scrollBox.addEventListener('pointerup', () => { if (pointerMode && connected) publish({ type: 'pointer', on: false }, 0).catch(() => {}); });
+function showPointer(msg) {
+  const dot = $('pointerDot');
+  if (!msg.on || (msg.id && currentDisplayId && msg.id !== currentDisplayId)) { dot.style.display = 'none'; return; }
+  const el = pageEls[msg.page - 1];
+  if (!el) { dot.style.display = 'none'; return; }
+  const r = el.getBoundingClientRect();
+  dot.style.left = (r.left + msg.x * r.width) + 'px';
+  dot.style.top = (r.top + msg.y * r.height) + 'px';
+  dot.style.display = 'block';
+}
+$('pageInfo').style.cursor = 'pointer';
+$('pageInfo').title = 'Tap to jump to a page';
+$('pageInfo').onclick = () => {
+  if (!pdfDoc) return;
+  const v = prompt('Go to page (1–' + pdfDoc.numPages + ')', String(visiblePage()));
+  const n = parseInt(v, 10);
+  if (n >= 1 && n <= pdfDoc.numPages) { applyScrollState(n, 0); sendState(true); }
+};
+$('toolThumbs').onclick = async () => {
+  const strip = $('thumbStrip');
+  if (strip.style.display === 'flex') { strip.style.display = 'none'; return; }
+  if (!pdfDoc) { setStatus('Load a PDF first.', 'bad'); return; }
+  strip.innerHTML = ''; strip.style.display = 'flex';
+  for (let i = 1; i <= pdfDoc.numPages; i++) {
+    const box = document.createElement('div'); box.className = 'thumb';
+    const cv = document.createElement('canvas');
+    box.appendChild(cv);
+    const lab = document.createElement('div'); lab.textContent = i; box.appendChild(lab);
+    box.onclick = () => { applyScrollState(i, 0); sendState(true); strip.style.display = 'none'; };
+    strip.appendChild(box);
+    try {
+      const page = await pdfDoc.getPage(i);
+      const vp = page.getViewport({ scale: 144 / pageBase[i - 1].w, rotation });
+      cv.width = vp.width; cv.height = vp.height;
+      await page.render({ canvasContext: cv.getContext('2d'), viewport: vp }).promise;
+    } catch (e) {}
+  }
+};
+$('toolSearch').onclick = async () => {
+  if (!pdfDoc) { setStatus('Load a PDF first.', 'bad'); return; }
+  const term = prompt('Search text in this PDF', searchTerm);
+  if (!term) return;
+  if (term !== searchTerm) {
+    searchTerm = term; searchHits = []; searchIdx = -1;
+    setStatus('Searching…');
+    const needle = term.toLowerCase();
+    for (let i = 1; i <= pdfDoc.numPages; i++) {
+      try {
+        const tc = await (await pdfDoc.getPage(i)).getTextContent();
+        const text = tc.items.map(it => it.str).join(' ').toLowerCase();
+        if (text.includes(needle)) searchHits.push(i);
+      } catch (e) {}
+    }
+  }
+  if (!searchHits.length) { setStatus('No match for “' + term + '”.', 'bad'); return; }
+  searchIdx = (searchIdx + 1) % searchHits.length;
+  applyScrollState(searchHits[searchIdx], 0); sendState(true);
+  setStatus('“' + term + '” on page ' + searchHits[searchIdx] + ' (' + (searchIdx + 1) + ' of ' + searchHits.length + ' pages) — tap Search again for next.', 'ok');
+};
+$('toolOutline').onclick = async () => {
+  const box = $('outlineBox');
+  if (box.style.display === 'block') { box.style.display = 'none'; return; }
+  if (!pdfDoc) { setStatus('Load a PDF first.', 'bad'); return; }
+  let outline = null;
+  try { outline = await pdfDoc.getOutline(); } catch (e) {}
+  box.innerHTML = '';
+  if (!outline || !outline.length) { setStatus('This PDF has no outline/bookmarks.', 'bad'); return; }
+  const addItems = (items, depth) => items.forEach(it => {
+    const b = document.createElement('button');
+    b.textContent = '  '.repeat(depth) + it.title;
+    b.onclick = async () => {
+      try {
+        const dest = typeof it.dest === 'string' ? await pdfDoc.getDestination(it.dest) : it.dest;
+        const idx = await pdfDoc.getPageIndex(dest[0]);
+        applyScrollState(idx + 1, 0); sendState(true);
+      } catch (e) { setStatus('Could not open that outline entry.', 'bad'); }
+      box.style.display = 'none';
+    };
+    box.appendChild(b);
+    if (it.items && it.items.length) addItems(it.items, depth + 1);
+  });
+  addItems(outline, 0);
+  box.style.display = 'block';
+};
+$('toolFitH').onclick = () => {
+  if (!pdfDoc) return;
+  const i = visiblePage() - 1;
+  const baseW = Math.max(200, Math.min(scrollBox.clientWidth - 16, 1150));
+  const desiredW = (scrollBox.clientHeight - 20) * pageBase[i].w / pageBase[i].h;
+  setZoom(desiredW / baseW);
+};
+$('toolRotate').onclick = async () => {
+  if (!pdfDoc || !currentBuf) return;
+  const s = scrollState();
+  rotation = (rotation + 90) % 360;
+  await loadPdf(currentBuf.slice(0));
+  applyScrollState(s.page, s.ratio);
+  sendState(true);
+  setStatus('Rotated ' + rotation + '°', 'ok');
+};
+$('toolInvert').onclick = () => {
+  inverted = !inverted;
+  document.body.classList.toggle('invert', inverted);
+  $('toolInvert').classList.toggle('on', inverted);
+  sendState(true);
+};
+/* saved PDFs on this phone (IndexedDB) */
+function idb() {
+  return new Promise((resolve, reject) => {
+    const req = indexedDB.open('pdfcast', 1);
+    req.onupgradeneeded = () => req.result.createObjectStore('files', { keyPath: 'id' });
+    req.onsuccess = () => resolve(req.result);
+    req.onerror = () => reject(req.error);
+  });
+}
+async function savePdfToDevice(file) {
+  try {
+    const db = await idb();
+    db.transaction('files', 'readwrite').objectStore('files')
+      .put({ id: fileId(file), name: file.name, size: file.size, type: file.type, blob: file, ts: Date.now() });
+  } catch (e) {}
+}
+async function restoreSavedPdfs() {
+  try {
+    const db = await idb();
+    const all = await new Promise(res => {
+      const out = [];
+      const cur = db.transaction('files').objectStore('files').openCursor();
+      cur.onsuccess = () => { const c = cur.result; if (c) { out.push(c.value); c.continue(); } else res(out); };
+      cur.onerror = () => res(out);
+    });
+    let added = 0;
+    all.sort((a, b) => a.ts - b.ts).forEach(rec => {
+      if (!files.some(f => fileId(f) === rec.id)) {
+        files.push(new File([rec.blob], rec.name, { type: 'application/pdf' }));
+        added++;
+      }
+    });
+    if (added) {
+      renderFileList();
+      setStatus(added + ' saved PDF' + (added > 1 ? 's' : '') + ' restored — tap a chip above to display.', 'ok');
+    }
+  } catch (e) {}
+}
+$('toolClearSaved').onclick = async () => {
+  if (!confirm('Remove saved PDFs from this phone? Loaded chips stay until you remove them.')) return;
+  try {
+    const db = await idb();
+    db.transaction('files', 'readwrite').objectStore('files').clear();
+    setStatus('Saved PDFs cleared from this phone.', 'ok');
+  } catch (e) { setStatus('Could not clear saved PDFs.', 'bad'); }
+};
+/* QR join on display */
+$('qrBtn').onclick = () => {
+  const url = location.origin + location.pathname + '?join=presenter';
+  $('qrLink').textContent = url;
+  $('qrBox').innerHTML = '';
+  try { new QRCode($('qrBox'), { text: url, width: 220, height: 220, correctLevel: QRCode.CorrectLevel.M }); }
+  catch (e) { $('qrBox').textContent = url; }
+  $('qrOverlay').style.display = 'flex';
+};
+$('qrOverlay').onclick = () => { $('qrOverlay').style.display = 'none'; };
+
 $('btnDisplay').onclick = () => start('display');
 $('btnPresenter').onclick = () => start('presenter');
 $('forgetBtn').onclick = () => {
   try { localStorage.removeItem('pdfcast-remember'); } catch (e) {}
   location.href = location.pathname + '?setup=1';
 };
+(function joinParam() {
+  const q = new URLSearchParams(location.search);
+  if (q.get('join') === 'presenter') setStatus('Presenter join — enter the room password, then tap Presenter.');
+})();
 (function restoreRemembered() {
   if (new URLSearchParams(location.search).has('setup')) return;
   try {
@@ -693,6 +994,7 @@ $('forgetBtn').onclick = () => {
     }
   } catch (e) {}
 })();
+if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
 </script>
 </body>
 </html>
