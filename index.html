@@ -183,6 +183,10 @@
   body.display #mediaStage iframe.stageFrame{height:calc(100dvh - 20px)}
   #playOverlay{position:absolute;inset:0;display:none;align-items:center;justify-content:center;z-index:9;background:rgba(8,31,23,.45)}
   #playOverlay button{font-size:19px;padding:16px 30px;border-radius:999px;border:1px solid var(--gold);background:rgba(11,61,46,.94);color:#f7efdb}
+  #reconnectBtnP{flex:0 0 auto;padding:7px 10px;border-radius:999px;border:1px solid var(--line);background:#fff;font-size:13px}
+  #reconnectBtnD{display:none;position:fixed;right:10px;bottom:44px;z-index:8;padding:8px 14px;border-radius:999px;border:1px solid var(--gold);background:rgba(11,61,46,.92);color:#f7efdb;font-size:13px}
+  body.display #reconnectBtnD{display:block}
+  body.display.has-pdf:not(.disconnected) #reconnectBtnD{display:none}
   #aboutBtn{flex:0 0 auto;width:30px;height:30px;border-radius:999px;border:1px solid var(--gold);background:transparent;color:#f7efdb;font-size:16px;line-height:1}
   #aboutOverlay{position:fixed;inset:0;z-index:40;display:none;align-items:center;justify-content:center;background:rgba(8,31,23,.72);padding:16px;box-sizing:border-box}
   #aboutCard{background:var(--paper);border:1px solid var(--gold);border-radius:18px;box-shadow:0 0 0 4px rgba(201,162,39,.15),0 18px 50px rgba(0,0,0,.35);padding:24px 22px;max-width:440px;width:100%;max-height:88dvh;overflow:auto;text-align:center;color:var(--ink)}
@@ -199,7 +203,7 @@
 </head>
 <body>
 <header>
-  <h1><span class="star">✦</span> PDF Cast <small id="appVersion">v6.1</small></h1>
+  <h1><span class="star">✦</span> PDF Cast <small id="appVersion">v6.2</small></h1>
   <span id="status">Enter the same password on phone and PC.</span>
   <button id="aboutBtn" title="About PDF Cast" aria-label="About PDF Cast">ⓘ</button>
 </header>
@@ -227,6 +231,7 @@
     <input id="files" type="file" accept="application/pdf,.pdf,image/*,video/*,audio/*,text/*,.md,.csv,.json,.log,.html,.htm,.docx,.xlsx,.xls,.pptx" multiple>
     <div id="fileList"></div>
     <span id="timer" title="Session timer — tap to reset"></span>
+    <button id="reconnectBtnP" title="Reconnect to PC">🔄</button>
     <button id="toolsBtn" title="Presenter tools">⚙ Tools</button>
     <progress id="sendProgress" max="100" value="0"></progress>
   </div>
@@ -267,6 +272,7 @@
 <div id="blankOverlay"><div class="big">✦ ✦ ✦</div><div class="name">PDF Cast</div></div>
 <div id="pointerDot"></div>
 <button id="qrBtn">▦ QR join</button>
+<button id="reconnectBtnD" title="Reconnect">🔄 Reconnect</button>
 <div id="qrOverlay"><div id="qrCard"><h3>✦ Scan to present</h3><div id="qrBox"></div><p id="qrStatus">Waiting for the phone…</p><p>Scan with the phone camera — it connects automatically,<br>no password needed on the phone.</p><p style="font-size:12px">Or open this page on the phone and enter the same<br>room password manually. Tap anywhere to hide this QR.</p></div></div>
 <div id="displayBar">Waiting for the phone to connect and send a file…</div>
 
@@ -274,7 +280,7 @@
 <div id="aboutOverlay"><div id="aboutCard">
   <div class="ornament">✦ ✦ ✦</div>
   <h3>PDF Cast</h3>
-  <p class="ver">Version <span id="aboutVersion">v6.1</span> · Free &amp; open source</p>
+  <p class="ver">Version <span id="aboutVersion">v6.2</span> · Free &amp; open source</p>
   <p>Present PDFs, photos, video, audio and documents from any phone — displayed live on the PC, even on different networks.</p>
   <ul>
     <li>📄 PDF · 🖼️ Image · 🎬 Video · 🎵 Audio</li>
@@ -310,6 +316,7 @@ let displayCache = {};           // display: fileId -> {name, buf} for instant s
 let sentIds = {};                // presenter: fileId -> true once PC confirms cached
 let sendQueue = [], sending = false; // presenter: [{file, show}] sequential
 let pingTimer = null, needsResync = false, established = false;
+let connectGen = 0, lastPongAt = 0, watchdogTimer = null;
 let pendingDisplayState = null, displayLoading = false, currentDisplayId = null, msgChain = Promise.resolve();
 let wakeLock = null;
 let frozen = false, blanked = false, pointerMode = false, inverted = false, rotation = 0;
@@ -376,9 +383,13 @@ async function decryptMsg(str) {
 async function publish(obj, qos) {
   if (!client || !client.connected) throw new Error('relay not connected');
   const payload = await encryptMsg(obj);
-  await new Promise((resolve, reject) =>
-    client.publish(topicOut, payload, { qos: qos === undefined ? 1 : qos },
-      err => err ? reject(err) : resolve()));
+  const c = client;
+  await Promise.race([
+    new Promise((resolve, reject) =>
+      c.publish(topicOut, payload, { qos: qos === undefined ? 1 : qos },
+        err => err ? reject(err) : resolve())),
+    new Promise((_, reject) => setTimeout(() => reject(new Error('relay send timed out')), 20000)),
+  ]);
 }
 
 function tryBroker(url) {
@@ -432,25 +443,39 @@ async function start(chosenRole) {
   connectLoop();
 }
 
-async function connectLoopOnce() {
+function subscribeIn(c) {
+  return new Promise(res => c.subscribe(topicIn, { qos: 1 }, () => res()));
+}
+async function connectLoopOnce(gen) {
   for (let bi = 0; bi < BROKERS.length; bi++) {
+    if (gen !== connectGen) return true;
     const url = BROKERS[bi];
     if (role === 'display') setBar('Trying relay ' + (bi + 1) + ' of ' + BROKERS.length + '…');
     else setStatus('Trying relay ' + (bi + 1) + ' of ' + BROKERS.length + '…');
     let c;
     try { c = await tryBroker(url); } catch (e) { continue; }
+    if (gen !== connectGen) { c.end(true); return true; }
     client = c;
-    client.on('message', (t, pl) => { msgChain = msgChain.then(() => onMessage(t, pl)).catch(() => {}); });
-    client.on('close', () => {
-      if (!established) return;
-      if (role === 'display') { document.body.classList.add('show-bar'); setBar('Relay disconnected — reconnecting automatically…'); }
-      else { connected = false; needsResync = true; setStatus('Relay disconnected — reconnecting automatically…', 'bad'); }
+    c.on('message', (t, pl) => { msgChain = msgChain.then(() => onMessage(t, pl)).catch(() => {}); });
+    c.on('close', () => {
+      if (client !== c || !established) return;
+      document.body.classList.add('disconnected');
+      if (role === 'display') { document.body.classList.add('show-bar'); setBar('Connection lost — reconnecting automatically… (or tap 🔄 Reconnect)'); }
+      else { connected = false; needsResync = true; setStatus('Connection lost — reconnecting automatically… (or tap 🔄)', 'bad'); }
     });
-    await new Promise(res => client.subscribe(topicIn, { qos: 1 }, () => res()));
+    await subscribeIn(c);
+    if (gen !== connectGen) return true;
     if (role === 'display') {
-      client.options.reconnectPeriod = 2000;
+      c.options.reconnectPeriod = 2000;
       established = true;
-      client.on('connect', () => { document.body.classList.remove('show-bar'); if (!pdfDoc) setBar('Ready — waiting for the phone…'); publish({ type: 'ready' }).catch(() => {}); });
+      c.on('connect', async () => {
+        if (client !== c) return;
+        await subscribeIn(c);   // clean session: subscriptions are lost on reconnect
+        document.body.classList.remove('show-bar', 'disconnected');
+        if (!pdfDoc && !activeKind) setBar('Ready — waiting for the phone…');
+        publish({ type: 'ready' }).catch(() => {});
+      });
+      document.body.classList.remove('disconnected');
       setBar('Ready (relay ' + (bi + 1) + ') — scan the QR with the phone, or enter the password on the phone.');
       publish({ type: 'ready' }).catch(() => {});
       return true;
@@ -458,26 +483,60 @@ async function connectLoopOnce() {
     setStatus('Relay ' + (bi + 1) + ' connected — looking for the PC display…');
     pongSeen = false;
     const deadline = Date.now() + 9000;
-    while (Date.now() < deadline && !pongSeen) {
+    while (Date.now() < deadline && !pongSeen && gen === connectGen) {
       publish({ type: 'ping' }).catch(() => {});
       await new Promise(r => setTimeout(r, 2000));
     }
+    if (gen !== connectGen) return true;
     if (pongSeen) {
-      client.options.reconnectPeriod = 2000;
+      c.options.reconnectPeriod = 2000;
       established = true;
-      client.on('connect', () => publish({ type: 'ping' }).catch(() => {}));
+      c.on('connect', async () => {
+        if (client !== c) return;
+        await subscribeIn(c);   // clean session: subscriptions are lost on reconnect
+        publish({ type: 'ping' }).catch(() => {});
+      });
       if (!pingTimer) pingTimer = setInterval(() => publish({ type: 'ping' }).catch(() => {}), 10000);
+      if (!watchdogTimer) watchdogTimer = setInterval(() => {
+        if (role === 'presenter' && connected && lastPongAt && Date.now() - lastPongAt > 45000) {
+          setStatus('No response from PC — reconnecting automatically…', 'bad');
+          reconnectNow(false);
+        }
+      }, 5000);
       return true;
     }
-    client.end(true); client = null;
+    c.end(true); if (client === c) client = null;
   }
-  if (role === 'display') setBar('Could not reach any relay — retrying automatically…');
-  else setStatus('Looking for the PC display… (retrying automatically — open Display on the PC with the same password)', 'bad');
+  if (gen !== connectGen) return true;
+  document.body.classList.add('disconnected');
+  if (role === 'display') setBar('Could not reach any relay — retrying automatically… (or tap 🔄 Reconnect)');
+  else setStatus('Looking for the PC display… (retrying automatically — or tap 🔄 to reconnect now)', 'bad');
   return false;
 }
-async function connectLoop() {
-  while (!(await connectLoopOnce())) await new Promise(r => setTimeout(r, 5000));
+async function connectLoop(gen) {
+  gen = gen === undefined ? ++connectGen : gen;
+  while (gen === connectGen && !(await connectLoopOnce(gen)))
+    await new Promise(r => setTimeout(r, 5000));
 }
+/* Manual + automatic full reconnect: drops the current relay connection,
+   cycles relays again, and resyncs the active file once back. */
+function reconnectNow(manual) {
+  if (!role) return;
+  const gen = ++connectGen;
+  established = false; connected = false; pongSeen = false; needsResync = true;
+  document.body.classList.add('disconnected');
+  if (client) { try { client.end(true); } catch (e) {} client = null; }
+  if (role === 'display') {
+    document.body.classList.remove('connected');
+    if (!pdfDoc && !activeKind) showQrJoin();
+    setBar((manual ? 'Reconnecting…' : 'Reconnecting automatically…'));
+  } else {
+    setStatus(manual ? 'Reconnecting to PC…' : 'Reconnecting automatically…');
+  }
+  connectLoop(gen);
+}
+$('reconnectBtnP').onclick = () => reconnectNow(true);
+$('reconnectBtnD').onclick = () => reconnectNow(true);
 
 async function onMessage(topic, payload) {
   let msg;
@@ -494,7 +553,12 @@ async function onMessage(topic, payload) {
     } else {
       onDisplayData(msg);
     }
+  } else if (msg.type === 'progress') {
+    lastPongAt = Date.now();
+    if (activeFile >= 0 && fileId(files[activeFile]) === msg.id)
+      setStatus('Sending to PC… ' + Math.round((msg.received / msg.total) * 100) + '%');
   } else if (msg.type === 'cached') {
+    lastPongAt = Date.now();
     sentIds[msg.id] = true; renderFileList();
     if (!sendQueue.length && !sending) setStatus('All loaded files are ready on the PC ✓', 'ok');
   } else if (msg.type === 'need') {
@@ -502,7 +566,8 @@ async function onMessage(topic, payload) {
     const f = files.find(g => fileId(g) === msg.id);
     if (f) enqueueSend(f, true);
   } else if (msg.type === 'pong' || msg.type === 'ready') {
-    pongSeen = true;
+    pongSeen = true; lastPongAt = Date.now();
+    document.body.classList.remove('disconnected');
     if (!connected) {
       connected = true;
       setStatus('Connected to PC display ✓', 'ok');
@@ -784,6 +849,8 @@ async function selectFile(i) {
   const buf = await files[i].arrayBuffer();
   currentBuf = buf;
   activeKind = fileKind(files[i].name, files[i].type);
+  if (files[i].size > 2 * 1024 * 1024 && !sentIds[fileId(files[i])])
+    setStatus('Large file (' + (files[i].size / 1048576).toFixed(1) + ' MB) — sending to PC in small pieces, please keep this page open…');
   if (activeKind === 'pdf') {
     hideStage(); scrollBox.style.display = '';
     await loadPdf(buf.slice(0));           // local preview copy
@@ -825,15 +892,21 @@ async function processQueue() {
   if (sending || !connected) return;
   sending = true;
   while (sendQueue.length && connected) {
-    const { file, show } = sendQueue.shift();
-    await sendPdf(file, show);
+    const item = sendQueue.shift();
+    const ok = await sendPdf(item.file, item.show);
+    if (!ok) {
+      // keep it queued for after reconnect instead of losing it
+      if (!sendQueue.some(q => fileId(q.file) === fileId(item.file))) sendQueue.unshift(item);
+      needsResync = true;
+      break;
+    }
   }
   sending = false;
 }
 async function sendPdf(file, show) {
   const name = file.name, id = fileId(file);
   const buf = await file.arrayBuffer();
-  const CHUNK = 36 * 1024, total = Math.ceil(buf.byteLength / CHUNK);
+  const CHUNK = buf.byteLength > 2 * 1024 * 1024 ? 16 * 1024 : 36 * 1024, total = Math.ceil(buf.byteLength / CHUNK);
   const bar = $('sendProgress'); bar.style.display = 'block'; bar.value = 0;
   try {
     await publish({ type: 'pdf-start', id, name, total, size: buf.byteLength, show, kind: fileKind(name, file.type), mime: file.type || '' });
@@ -842,13 +915,17 @@ async function sendPdf(file, show) {
         data: b64encode(new Uint8Array(buf.slice(i * CHUNK, (i + 1) * CHUNK))) });
       bar.value = Math.round(((i + 1) / total) * 100);
       if (show && total > 40 && i % 20 === 0) setStatus('Sending “' + name + '” to the PC… ' + bar.value + '%');
+      if (i % 8 === 7) await new Promise(r => setTimeout(r, 20)); // pace large transfers so the relay does not drop us
     }
     await publish({ type: 'pdf-end', id, show });
     if (show) { setStatus('Sent “' + name + '” to the PC ✓', 'ok'); sendState(true); sendView(true); }
+    bar.style.display = 'none';
+    return true;
   } catch (e) {
-    if (show) setStatus('Send failed (' + e.message + ') — tap the file again to retry.', 'bad');
+    if (show) setStatus('Connection interrupted while sending — will resend automatically after reconnect (or tap 🔄).', 'bad');
+    bar.style.display = 'none';
+    return false;
   }
-  bar.style.display = 'none';
 }
 
 /* ---------- scroll / zoom sync ---------- */
@@ -933,6 +1010,8 @@ async function onDisplayData(msg) {
   } else if (msg.type === 'pdf-chunk' && incoming) {
     incoming.chunks[msg.index] = b64decode(msg.data);
     incoming.received++;
+    if (incoming.received % 20 === 0 || incoming.received === incoming.total)
+      publish({ type: 'progress', id: incoming.id, received: incoming.received, total: incoming.total }, 0).catch(() => {});
     if (incoming.show) setBar('Receiving “' + incoming.name + '” — ' +
       Math.round((incoming.received / incoming.total) * 100) + '%');
   } else if (msg.type === 'pdf-end' && incoming) {
@@ -1329,6 +1408,7 @@ function showQrJoin() {
 }
 function markDisplayConnected() {
   document.body.classList.add('connected');
+  document.body.classList.remove('disconnected');
   $('qrOverlay').style.display = 'none';
 }
 $('qrBtn').onclick = showQrJoin;
