@@ -126,6 +126,12 @@
     background:rgba(11,61,46,.88); border:1px solid var(--gold);
   }
   body.display #displayBar{display:block}
+  body.display.has-pdf #displayBar{display:none}
+  body.display.has-pdf.show-bar #displayBar{display:block}
+  body.display.has-pdf #pages{padding-top:12px}
+  body.display .pnum{display:none}
+  body.display.connected #qrBtn{display:none}
+  body.display.has-pdf #forgetBtn{display:none!important}
   #toolsBar{flex:0 0 auto;display:none;gap:6px;padding:6px 10px;overflow-x:auto;scrollbar-width:none;background:rgba(255,253,247,.95);border-bottom:1px solid var(--line)}
   #toolsBar::-webkit-scrollbar{display:none}
   #toolsBar button{flex:0 0 auto;padding:6px 11px;border-radius:999px;border:1px solid var(--line);background:#fff;font-size:12.5px;color:var(--ink)}
@@ -160,7 +166,7 @@
 </head>
 <body>
 <header>
-  <h1><span class="star">✦</span> PDF Cast <small>v5.0.1</small></h1>
+  <h1><span class="star">✦</span> PDF Cast <small>v5.1</small></h1>
   <span id="status">Enter the same password on phone and PC.</span>
 </header>
 <main>
@@ -178,7 +184,7 @@
         <button id="btnDisplay">🖥️ This is the PC — Display</button>
         <button id="btnPresenter">📱 This is the phone — Presenter</button>
       </div>
-      <p class="hint">Tap <b>Display</b> on the PC first, then <b>Presenter</b> on any phone. Pick PDFs on the phone; the PC follows your scrolling and zoom live, across different networks. The password never leaves your devices — it names the room and encrypts everything sent through the relay. Only PDFs opened inside this app are shown.</p>
+      <p class="hint">Tap <b>Display</b> on the PC first — a QR code appears. Scan it with any phone to connect automatically, or open this page on the phone, enter the same password and tap <b>Presenter</b>. Pick PDFs on the phone; the PC follows your scrolling and zoom live, across different networks. The QR contains the room password, so only show it to the presenter. Only PDFs opened inside this app are shown.</p>
     </section>
   </div>
 
@@ -226,7 +232,7 @@
 <div id="blankOverlay"><div class="big">✦ ✦ ✦</div><div class="name">PDF Cast</div></div>
 <div id="pointerDot"></div>
 <button id="qrBtn">▦ QR join</button>
-<div id="qrOverlay"><div id="qrCard"><h3>Scan to present</h3><div id="qrBox"></div><p id="qrLink"></p><p>Then enter the same room password.</p></div></div>
+<div id="qrOverlay"><div id="qrCard"><h3>✦ Scan to present</h3><div id="qrBox"></div><p id="qrStatus">Waiting for the phone…</p><p>Scan with the phone camera — it connects automatically,<br>no password needed on the phone.</p><p style="font-size:12px">Or open this page on the phone and enter the same<br>room password manually. Tap anywhere to hide this QR.</p></div></div>
 <div id="displayBar">Waiting for the phone to connect and send a PDF…</div>
 
 <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
@@ -253,6 +259,7 @@ let pingTimer = null, needsResync = false, established = false;
 let pendingDisplayState = null, displayLoading = false, currentDisplayId = null, msgChain = Promise.resolve();
 let wakeLock = null;
 let frozen = false, blanked = false, pointerMode = false, inverted = false, rotation = 0;
+let roomPassword = ''; let preserveRemember = false;
 let currentBuf = null, sessionStart = null, timerInt = null, searchHits = [], searchIdx = -1, searchTerm = '';
 const fileId = f => f.name + ':' + f.size;
 let suppressScrollSync = false, scrollTimer = null, lastSentState = '';
@@ -271,7 +278,7 @@ const BROKERS = [
 ];
 
 function setStatus(msg, cls) { statusEl.textContent = msg; statusEl.className = cls || ''; }
-function setBar(msg) { $('displayBar').textContent = msg; }
+function setBar(msg) { $('displayBar').textContent = msg; const q=$('qrStatus'); if(q) q.textContent = msg; }
 
 function b64encode(bytes) {
   let s = '';
@@ -339,11 +346,11 @@ document.addEventListener('visibilitychange', () => { if (document.visibilitySta
 async function start(chosenRole) {
   const password = $('password').value.trim();
   if (password.length < 8) { setStatus('Use a passphrase of at least 8 characters.', 'bad'); return; }
-  role = chosenRole;
+  role = chosenRole; roomPassword = password;
   if ($('remember').checked) {
     try { localStorage.setItem('pdfcast-remember', JSON.stringify({ password, role })); } catch (e) {}
     $('forgetBtn').style.display = 'block';
-  } else {
+  } else if (!preserveRemember) {
     try { localStorage.removeItem('pdfcast-remember'); } catch (e) {}
   }
   keepAwake();
@@ -357,6 +364,7 @@ async function start(chosenRole) {
     document.body.classList.add('display');
     $('emptyText').textContent = 'Waiting for the phone…';
     setBar('Connecting to relay…');
+    showQrJoin();
   } else {
     $('presenterBar').style.display = 'flex';
     sessionStart = Date.now();
@@ -380,15 +388,15 @@ async function connectLoopOnce() {
     client.on('message', (t, pl) => { msgChain = msgChain.then(() => onMessage(t, pl)).catch(() => {}); });
     client.on('close', () => {
       if (!established) return;
-      if (role === 'display') setBar('Relay disconnected — reconnecting automatically…');
+      if (role === 'display') { document.body.classList.add('show-bar'); setBar('Relay disconnected — reconnecting automatically…'); }
       else { connected = false; needsResync = true; setStatus('Relay disconnected — reconnecting automatically…', 'bad'); }
     });
     await new Promise(res => client.subscribe(topicIn, { qos: 1 }, () => res()));
     if (role === 'display') {
       client.options.reconnectPeriod = 2000;
       established = true;
-      client.on('connect', () => { setBar(pdfDoc ? 'Page ' + visiblePage() + ' of ' + pdfDoc.numPages : 'Ready — waiting for the phone…'); publish({ type: 'ready' }).catch(() => {}); });
-      setBar('Ready (relay ' + (bi + 1) + ') — now tap Presenter on the phone with the same password.');
+      client.on('connect', () => { document.body.classList.remove('show-bar'); if (!pdfDoc) setBar('Ready — waiting for the phone…'); publish({ type: 'ready' }).catch(() => {}); });
+      setBar('Ready (relay ' + (bi + 1) + ') — scan the QR with the phone, or enter the password on the phone.');
       publish({ type: 'ready' }).catch(() => {});
       return true;
     }
@@ -425,6 +433,7 @@ async function onMessage(topic, payload) {
     } else if (msg.type === 'pointer') {
       showPointer(msg);
     } else if (msg.type === 'ping') {
+      markDisplayConnected();
       if (!pdfDoc && !incoming) setBar('Phone connected ✓ Waiting for a PDF…');
       publish({ type: 'pong' }).catch(() => {});
     } else {
@@ -625,7 +634,6 @@ function updatePageInfo() {
   $('pageInfo').textContent = 'Page ' + p + ' of ' + pdfDoc.numPages;
   $('btnPrev').disabled = p <= 1;
   $('btnNext').disabled = p >= pdfDoc.numPages;
-  if (role === 'display') setBar('Page ' + p + ' of ' + pdfDoc.numPages);
 }
 
 /* ---------- display: receiving ---------- */
@@ -635,7 +643,7 @@ async function showCached(id) {
   displayLoading = true; currentDisplayId = id; zoom = 1;
   await loadPdf(entry.buf.slice(0));
   displayLoading = false;
-  setBar(entry.name + ' — page 1 of ' + pdfDoc.numPages);
+  setBar('Connected ✓');
   if (pendingDisplayState && (!pendingDisplayState.id || pendingDisplayState.id === id)) {
     const st = pendingDisplayState; pendingDisplayState = null; onDisplayData(st);
   }
@@ -662,6 +670,7 @@ async function onDisplayData(msg) {
     if (show) await showCached(id);
   } else if (msg.type === 'clear') {
     currentDisplayId = null;
+    document.body.classList.remove('has-pdf');
     pdfDoc = null; pageEls = []; pagesEl.innerHTML = '';
     $('emptyMsg').style.display = 'block';
     $('emptyText').textContent = 'Waiting for the phone…';
@@ -695,6 +704,7 @@ function pageCssWidth() {
 async function loadPdf(buf) {
   pdfDoc = await pdfjsLib.getDocument({ data: buf }).promise;
   $('emptyMsg').style.display = 'none';
+  if (role === 'display') { markDisplayConnected(); document.body.classList.add('has-pdf'); }
   if (role === 'presenter') $('presenterControls').style.display = 'flex';
   pagesEl.innerHTML = ''; pageEls = []; pageBase = [];
   for (let i = 1; i <= pdfDoc.numPages; i++) {
@@ -984,15 +994,31 @@ $('toolClearSaved').onclick = async () => {
     setStatus('Saved PDFs cleared from this phone.', 'ok');
   } catch (e) { setStatus('Could not clear saved PDFs.', 'bad'); }
 };
-/* QR join on display */
-$('qrBtn').onclick = () => {
-  const url = location.origin + location.pathname + '?join=presenter';
-  $('qrLink').textContent = url;
+/* QR join on display: QR carries the room password in the URL fragment
+   (never sent to a server), so scanning connects the phone directly.
+   Manual password entry on the phone still works as an alternative. */
+function b64urlEncode(str) {
+  const bytes = new TextEncoder().encode(str);
+  return b64encode(bytes).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+}
+function b64urlDecode(str) {
+  let b = str.replace(/-/g, '+').replace(/_/g, '/');
+  while (b.length % 4) b += '=';
+  return new TextDecoder().decode(b64decode(b));
+}
+function showQrJoin() {
+  if (role !== 'display' || document.body.classList.contains('connected')) return;
+  const url = location.origin + location.pathname + '#join=presenter&k=' + b64urlEncode(roomPassword);
   $('qrBox').innerHTML = '';
-  try { new QRCode($('qrBox'), { text: url, width: 220, height: 220, correctLevel: QRCode.CorrectLevel.M }); }
-  catch (e) { $('qrBox').textContent = url; }
+  try { new QRCode($('qrBox'), { text: url, width: 260, height: 260, correctLevel: QRCode.CorrectLevel.M }); }
+  catch (e) { $('qrBox').textContent = 'QR unavailable — enter the password on the phone manually.'; }
   $('qrOverlay').style.display = 'flex';
-};
+}
+function markDisplayConnected() {
+  document.body.classList.add('connected');
+  $('qrOverlay').style.display = 'none';
+}
+$('qrBtn').onclick = showQrJoin;
 $('qrOverlay').onclick = () => { $('qrOverlay').style.display = 'none'; };
 
 $('btnDisplay').onclick = () => start('display');
@@ -1001,12 +1027,29 @@ $('forgetBtn').onclick = () => {
   try { localStorage.removeItem('pdfcast-remember'); } catch (e) {}
   location.href = location.pathname + '?setup=1';
 };
+let qrJoinStarted = false;
 (function joinParam() {
   const q = new URLSearchParams(location.search);
-  if (q.get('join') === 'presenter') setStatus('Presenter join — enter the room password, then tap Presenter.');
+  const h = new URLSearchParams(location.hash.replace(/^#/, ''));
+  if (h.get('join') === 'presenter' && h.get('k')) {
+    try {
+      const pw = b64urlDecode(h.get('k'));
+      if (pw.length >= 8) {
+        qrJoinStarted = true; preserveRemember = true;
+        $('password').value = pw;
+        $('remember').checked = false;
+        try { history.replaceState(null, '', location.pathname + location.search); } catch (e) {}
+        setStatus('QR join ✓ Connecting automatically as Presenter…');
+        setTimeout(() => start('presenter'), 400);
+        return;
+      }
+    } catch (e) {}
+  }
+  if (q.get('join') === 'presenter' || h.get('join') === 'presenter')
+    setStatus('Presenter join — enter the room password, then tap Presenter.');
 })();
 (function restoreRemembered() {
-  if (new URLSearchParams(location.search).has('setup')) return;
+  if (qrJoinStarted || new URLSearchParams(location.search).has('setup')) return;
   try {
     const saved = JSON.parse(localStorage.getItem('pdfcast-remember') || 'null');
     if (saved && saved.password && (saved.role === 'display' || saved.role === 'presenter')) {
