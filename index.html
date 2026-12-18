@@ -125,7 +125,7 @@
 </head>
 <body>
 <header>
-  <h1><span class="star">✦</span> PDF Cast <small>v4</small></h1>
+  <h1><span class="star">✦</span> PDF Cast <small>v4.1</small></h1>
   <span id="status">Enter the same password on phone and PC.</span>
 </header>
 <main>
@@ -393,15 +393,26 @@ async function sendPdf(name, buf) {
 }
 
 /* ---------- scroll / zoom sync ---------- */
+function pageTop(el) {
+  return el.getBoundingClientRect().top - scrollBox.getBoundingClientRect().top + scrollBox.scrollTop;
+}
 function scrollState() {
   const top = scrollBox.scrollTop;
   for (let i = 0; i < pageEls.length; i++) {
-    const el = pageEls[i];
-    if (el.offsetTop + el.offsetHeight > top + 8) {
-      return { page: i + 1, ratio: Math.min(1, Math.max(0, (top - el.offsetTop) / el.offsetHeight)) };
+    const el = pageEls[i], t = pageTop(el);
+    if (t + el.offsetHeight > top + 8) {
+      return { page: i + 1, ratio: Math.min(1, Math.max(0, (top - t) / el.offsetHeight)) };
     }
   }
   return { page: pageEls.length || 1, ratio: 0 };
+}
+function visiblePage() {
+  const mid = scrollBox.scrollTop + scrollBox.clientHeight / 2;
+  for (let i = 0; i < pageEls.length; i++) {
+    const el = pageEls[i], t = pageTop(el);
+    if (mid < t + el.offsetHeight) return i + 1;
+  }
+  return pageEls.length || 1;
 }
 function sendState(force) {
   if (role !== 'presenter' || !connected || !pdfDoc) return;
@@ -422,16 +433,16 @@ function applyScrollState(page, ratio) {
   const el = pageEls[page - 1];
   if (!el) return;
   suppressScrollSync = true;
-  scrollBox.scrollTop = el.offsetTop + ratio * el.offsetHeight;
+  scrollBox.scrollTop = pageTop(el) + ratio * el.offsetHeight;
   requestAnimationFrame(() => { suppressScrollSync = false; updatePageInfo(); });
 }
 function updatePageInfo() {
   if (!pdfDoc) return;
-  const s = scrollState();
-  $('pageInfo').textContent = 'Page ' + s.page + ' of ' + pdfDoc.numPages;
-  $('btnPrev').disabled = s.page <= 1;
-  $('btnNext').disabled = s.page >= pdfDoc.numPages;
-  if (role === 'display') setBar('Page ' + s.page + ' of ' + pdfDoc.numPages);
+  const p = visiblePage();
+  $('pageInfo').textContent = 'Page ' + p + ' of ' + pdfDoc.numPages;
+  $('btnPrev').disabled = p <= 1;
+  $('btnNext').disabled = p >= pdfDoc.numPages;
+  if (role === 'display') setBar('Page ' + p + ' of ' + pdfDoc.numPages);
 }
 
 /* ---------- display: receiving ---------- */
@@ -514,8 +525,8 @@ function setZoom(z) {
   if (pdfDoc) { layoutPages(); if (s) applyScrollState(s.page, s.ratio); }
   sendState(true);
 }
-$('btnPrev').onclick = () => { const s = scrollState(); applyScrollState(Math.max(1, s.page - 1), 0); sendState(true); };
-$('btnNext').onclick = () => { const s = scrollState(); applyScrollState(Math.min(pdfDoc.numPages, s.page + 1), 0); sendState(true); };
+$('btnPrev').onclick = () => { applyScrollState(Math.max(1, visiblePage() - 1), 0); sendState(true); };
+$('btnNext').onclick = () => { applyScrollState(Math.min(pdfDoc.numPages, visiblePage() + 1), 0); sendState(true); };
 $('btnZoomIn').onclick = () => setZoom(zoom * 1.25);
 $('btnZoomOut').onclick = () => setZoom(zoom / 1.25);
 $('btnZoomFit').onclick = () => setZoom(1);
