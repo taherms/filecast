@@ -127,7 +127,7 @@
 </head>
 <body>
 <header>
-  <h1><span class="star">✦</span> PDF Cast <small>v4.2</small></h1>
+  <h1><span class="star">✦</span> PDF Cast <small>v4.3</small></h1>
   <span id="status">Enter the same password on phone and PC.</span>
 </header>
 <main>
@@ -185,6 +185,7 @@ let client = null, topicIn = '', topicOut = '', cryptoKey = null;
 let connected = false, pongSeen = false, pendingSend = false;
 let pdfDoc = null, zoom = 1, pageEls = [], pageBase = [], observer = null;
 let files = [], activeFile = -1; // presenter only
+let fileState = {}; // presenter: index -> {page, ratio, zoom} last viewed
 let incoming = null;             // display: {name, chunks:[], total, received}
 let suppressScrollSync = false, scrollTimer = null, lastSentState = '';
 
@@ -368,6 +369,9 @@ function renderFileList() {
 async function removeFile(i) {
   const wasActive = i === activeFile;
   files.splice(i, 1);
+  const shifted = {};
+  Object.keys(fileState).forEach(k => { const n = Number(k); if (n < i) shifted[n] = fileState[k]; else if (n > i) shifted[n - 1] = fileState[k]; });
+  fileState = shifted;
   if (i < activeFile) activeFile--;
   if (wasActive) {
     activeFile = -1;
@@ -396,10 +400,17 @@ $('files').addEventListener('change', async e => {
 });
 
 async function selectFile(i) {
-  activeFile = i; zoom = 1;
+  if (pdfDoc && activeFile >= 0 && activeFile !== i) {
+    const s = scrollState();
+    fileState[activeFile] = { page: s.page, ratio: s.ratio, zoom };
+  }
+  activeFile = i;
+  const saved = fileState[i];
+  zoom = saved ? saved.zoom : 1;
   renderFileList();
   const buf = await files[i].arrayBuffer();
   await loadPdf(buf.slice(0));           // local preview copy
+  if (saved) applyScrollState(saved.page, saved.ratio);
   await sendPdf(files[i].name, buf);     // encrypted chunks via relay
   sendState(true);
 }
