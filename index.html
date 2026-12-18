@@ -138,6 +138,7 @@
   #toolsBar button.on{background:var(--emerald);color:#f7efdb;border-color:var(--gold)}
   #toolsBtn{flex:0 0 auto;padding:7px 11px;border-radius:999px;border:1px solid var(--line);background:#fff;font-size:13px}
   body.invert .page canvas{filter:invert(1) hue-rotate(180deg)}
+  body.invert #mediaStage{filter:invert(1) hue-rotate(180deg)}
   #blankOverlay{position:fixed;inset:0;z-index:20;display:none;align-items:center;justify-content:center;flex-direction:column;gap:10px;background:radial-gradient(circle at 50% 35%,#14532d,#081f17 75%);color:#f7efdb;font-family:Marcellus,serif}
   #blankOverlay .big{font-size:42px;color:var(--gold-soft)}
   #blankOverlay .name{font-size:28px;letter-spacing:.06em}
@@ -161,12 +162,33 @@
   #miniInput{width:100%;padding:11px;border-radius:10px;border:1px solid var(--line);font-size:16px;text-align:center;outline:none}
   #miniInput:focus{border-color:var(--gold);box-shadow:0 0 0 3px rgba(201,162,39,.18)}
   #miniCard .row button{flex:1}
+  #mediaStage{position:absolute;inset:0;display:none;overflow:auto;background:radial-gradient(circle at 50% 35%,#14532d,#081f17 78%);color:#f7efdb}
+  #mediaStage.light{background:var(--paper);color:var(--ink)}
+  #mediaStage .stageInner{min-height:100%;display:flex;flex-direction:column;align-items:center;justify-content:center;padding:14px;box-sizing:border-box}
+  #mediaStage img.stageImg{max-width:100%;max-height:calc(100dvh - 170px);object-fit:contain;border-radius:8px;box-shadow:0 10px 34px rgba(0,0,0,.45)}
+  #mediaStage video{width:100%;max-height:calc(100dvh - 170px);background:#000;border-radius:8px}
+  body.display #mediaStage img.stageImg,body.display #mediaStage video{max-height:calc(100dvh - 28px)}
+  #mediaStage .audioCard{text-align:center;font-family:Marcellus,serif}
+  #mediaStage .audioCard .note{font-size:84px;color:var(--gold-soft);line-height:1}
+  #mediaStage .audioCard .fname{font-size:20px;margin:12px 0;word-break:break-all;max-width:90vw}
+  #mediaStage audio{width:min(520px,90vw)}
+  #mediaStage .doc{width:min(860px,100%);margin:0 auto;padding:22px 20px 70px;box-sizing:border-box;line-height:1.55;font-size:16px}
+  #mediaStage .doc pre{white-space:pre-wrap;word-break:break-word;font-family:ui-monospace,Menlo,Consolas,monospace;font-size:.92em}
+  #mediaStage .doc table{border-collapse:collapse;width:100%;font-size:.9em}
+  #mediaStage .doc td,#mediaStage .doc th{border:1px solid var(--line);padding:6px 8px;text-align:left;vertical-align:top}
+  #mediaStage .doc img{max-width:100%}
+  #mediaStage .slide{background:#fff;border:1px solid var(--line);border-radius:12px;padding:26px;margin:0 0 18px;box-shadow:0 6px 22px rgba(11,61,46,.12);min-height:180px}
+  #mediaStage .slide .snum{color:var(--muted);font-size:12px;margin-bottom:10px}
+  #mediaStage iframe.stageFrame{width:100%;height:calc(100dvh - 150px);border:0;background:#fff;border-radius:8px}
+  body.display #mediaStage iframe.stageFrame{height:calc(100dvh - 20px)}
+  #playOverlay{position:absolute;inset:0;display:none;align-items:center;justify-content:center;z-index:9;background:rgba(8,31,23,.45)}
+  #playOverlay button{font-size:19px;padding:16px 30px;border-radius:999px;border:1px solid var(--gold);background:rgba(11,61,46,.94);color:#f7efdb}
   #timer{flex:0 0 auto;font-size:12.5px;color:var(--emerald);font-variant-numeric:tabular-nums}
 </style>
 </head>
 <body>
 <header>
-  <h1><span class="star">✦</span> PDF Cast <small>v5.1</small></h1>
+  <h1><span class="star">✦</span> PDF Cast <small>v6.0</small></h1>
   <span id="status">Enter the same password on phone and PC.</span>
 </header>
 <main>
@@ -174,7 +196,7 @@
     <section class="card" id="setupCard">
       <div class="ornament">✦ ✦ ✦</div>
       <h2>PDF Cast</h2>
-      <p class="sub">Present PDFs from any phone, display live on the PC</p>
+      <p class="sub">Present PDFs, photos, video, audio &amp; documents from any phone, display live on the PC</p>
       <label for="password">Room password — same on both devices</label>
       <input id="password" type="password" autocomplete="off" placeholder="a long passphrase">
       <label style="display:flex;gap:8px;align-items:center;justify-content:center;text-transform:none;letter-spacing:0;margin-top:14px;cursor:pointer">
@@ -184,13 +206,13 @@
         <button id="btnDisplay">🖥️ This is the PC — Display</button>
         <button id="btnPresenter">📱 This is the phone — Presenter</button>
       </div>
-      <p class="hint">Tap <b>Display</b> on the PC first — a QR code appears. Scan it with any phone to connect automatically, or open this page on the phone, enter the same password and tap <b>Presenter</b>. Pick PDFs on the phone; the PC follows your scrolling and zoom live, across different networks. The QR contains the room password, so only show it to the presenter. Only PDFs opened inside this app are shown.</p>
+      <p class="hint">Tap <b>Display</b> on the PC first — a QR code appears. Scan it with any phone to connect automatically, or open this page on the phone, enter the same password and tap <b>Presenter</b>. Pick files on the phone (PDF, image, video, audio, Word, Excel, PowerPoint, text); the PC follows your scrolling and zoom live, across different networks. The QR contains the room password, so only show it to the presenter. Only files opened inside this app are shown.</p>
     </section>
   </div>
 
   <div id="presenterBar">
-    <button id="pickBtn">＋ PDFs</button>
-    <input id="files" type="file" accept="application/pdf,.pdf" multiple>
+    <button id="pickBtn">＋ Files</button>
+    <input id="files" type="file" accept="application/pdf,.pdf,image/*,video/*,audio/*,text/*,.md,.csv,.json,.log,.html,.htm,.docx,.xlsx,.xls,.pptx" multiple>
     <div id="fileList"></div>
     <span id="timer" title="Session timer — tap to reset"></span>
     <button id="toolsBtn" title="Presenter tools">⚙ Tools</button>
@@ -207,13 +229,14 @@
     <button id="toolFitH">↕ Fit height</button>
     <button id="toolRotate">⟳ Rotate</button>
     <button id="toolInvert">◐ Invert</button>
-    <button id="toolClearSaved">🗑 Saved PDFs</button>
+    <button id="toolClearSaved">🗑 Saved files</button>
   </div>
   <section id="viewerWrap">
     <div id="scrollBox">
       <div id="emptyMsg"><span class="star">✦</span><br><span id="emptyText">Waiting…</span></div>
       <div id="pages"></div>
     </div>
+    <div id="mediaStage"></div><div id="playOverlay"><button id="playOverlayBtn">▶ Tap to play with sound</button></div>
     <div id="presenterControls">
       <button id="btnPrev" title="Previous page">‹</button>
       <span id="pageInfo">–</span>
@@ -233,7 +256,7 @@
 <div id="pointerDot"></div>
 <button id="qrBtn">▦ QR join</button>
 <div id="qrOverlay"><div id="qrCard"><h3>✦ Scan to present</h3><div id="qrBox"></div><p id="qrStatus">Waiting for the phone…</p><p>Scan with the phone camera — it connects automatically,<br>no password needed on the phone.</p><p style="font-size:12px">Or open this page on the phone and enter the same<br>room password manually. Tap anywhere to hide this QR.</p></div></div>
-<div id="displayBar">Waiting for the phone to connect and send a PDF…</div>
+<div id="displayBar">Waiting for the phone to connect and send a file…</div>
 
 <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
 <script src="https://unpkg.com/mqtt@5.10.1/dist/mqtt.min.js"></script>
@@ -260,6 +283,7 @@ let pendingDisplayState = null, displayLoading = false, currentDisplayId = null,
 let wakeLock = null;
 let frozen = false, blanked = false, pointerMode = false, inverted = false, rotation = 0;
 let roomPassword = ''; let preserveRemember = false;
+let activeKind = null, mediaEl = null, mediaUrl = null, stageZoom = 1;
 let currentBuf = null, sessionStart = null, timerInt = null, searchHits = [], searchIdx = -1, searchTerm = '';
 const fileId = f => f.name + ':' + f.size;
 let suppressScrollSync = false, scrollTimer = null, lastSentState = '';
@@ -371,7 +395,7 @@ async function start(chosenRole) {
     if (!timerInt) timerInt = setInterval(updateTimer, 1000);
     updateTimer();
     restoreSavedPdfs();
-    $('emptyText').textContent = 'Pick your PDFs with the ＋ PDFs button.';
+    $('emptyText').textContent = 'Pick your files with the ＋ Files button.';
     setStatus('Connecting via relay…');
   }
   connectLoop();
@@ -434,7 +458,7 @@ async function onMessage(topic, payload) {
       showPointer(msg);
     } else if (msg.type === 'ping') {
       markDisplayConnected();
-      if (!pdfDoc && !incoming) setBar('Phone connected ✓ Waiting for a PDF…');
+      if (!pdfDoc && !incoming) setBar('Phone connected ✓ Waiting for a file…');
       publish({ type: 'pong' }).catch(() => {});
     } else {
       onDisplayData(msg);
@@ -455,10 +479,191 @@ async function onMessage(topic, payload) {
       if (needsResync && activeFile >= 0) {
         needsResync = false;
         const f = files[activeFile];
-        if (sentIds[fileId(f)]) { publish({ type: 'show', id: fileId(f), name: f.name }).catch(() => {}); setTimeout(() => sendState(true), 400); }
+        if (sentIds[fileId(f)]) { publish({ type: 'show', id: fileId(f), name: f.name }).catch(() => {}); setTimeout(() => { sendState(true); sendView(true); }, 400); }
         else enqueueSend(f, true);
       }
     }
+  }
+}
+
+
+/* ---------- file kinds: PDF, image, video, audio, text, office ---------- */
+function fileKind(name, type) {
+  const ext = (name.split('.').pop() || '').toLowerCase();
+  type = type || '';
+  if (ext === 'pdf' || type === 'application/pdf') return 'pdf';
+  if (type.startsWith('image/') || ['jpg','jpeg','png','gif','webp','svg','bmp','avif'].includes(ext)) return 'image';
+  if (type.startsWith('video/') || ['mp4','webm','mov','m4v','ogv'].includes(ext)) return 'video';
+  if (type.startsWith('audio/') || ['mp3','wav','ogg','m4a','aac','flac'].includes(ext)) return 'audio';
+  if (ext === 'docx') return 'docx';
+  if (ext === 'xlsx' || ext === 'xls') return 'xlsx';
+  if (ext === 'pptx') return 'pptx';
+  if (ext === 'html' || ext === 'htm') return 'html';
+  if (type.startsWith('text/') || ['txt','md','csv','json','log','xml'].includes(ext)) return 'text';
+  return null;
+}
+const kindIcon = k => ({pdf:'📄',image:'🖼️',video:'🎬',audio:'🎵',docx:'📝',xlsx:'📊',pptx:'📽️',html:'🌐',text:'🗒️'})[k] || '📁';
+const kindLabel = k => ({pdf:'PDF',image:'Image',video:'Video',audio:'Audio',docx:'Word',xlsx:'Excel',pptx:'Slides',html:'Web page',text:'Text'})[k] || 'File';
+const mimeFor = (name, type, kind) => type || ({pdf:'application/pdf',image:'image/png',video:'video/mp4',audio:'audio/mpeg',text:'text/plain',html:'text/html'})[kind] || 'application/octet-stream';
+function loadScriptOnce(src) {
+  return new Promise((resolve, reject) => {
+    if (document.querySelector('script[src="' + src + '"]')) return resolve();
+    const sc = document.createElement('script'); sc.src = src;
+    sc.onload = resolve; sc.onerror = reject; document.head.appendChild(sc);
+  });
+}
+function escHtml(t) { return t.replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])); }
+function stopMedia() {
+  if (mediaEl) { try { mediaEl.pause(); } catch (e) {} mediaEl = null; }
+  if (mediaUrl) { URL.revokeObjectURL(mediaUrl); mediaUrl = null; }
+  $('playOverlay').style.display = 'none';
+}
+function hideStage() { stopMedia(); $('mediaStage').style.display = 'none'; $('mediaStage').innerHTML = ''; }
+async function officeHtml(kind, buf) {
+  if (kind === 'docx') {
+    await loadScriptOnce('https://cdnjs.cloudflare.com/ajax/libs/mammoth/1.8.0/mammoth.browser.min.js');
+    const r = await mammoth.convertToHtml({ arrayBuffer: buf.slice(0) });
+    return r.value || '<p>(empty document)</p>';
+  }
+  if (kind === 'xlsx') {
+    await loadScriptOnce('https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js');
+    const wb = XLSX.read(buf.slice(0), { type: 'array' });
+    return wb.SheetNames.map(n =>
+      '<h3>' + escHtml(n) + '</h3>' + XLSX.utils.sheet_to_html(wb.Sheets[n], { editable: false })).join('');
+  }
+  if (kind === 'pptx') {
+    await loadScriptOnce('https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js');
+    const zip = await JSZip.loadAsync(buf.slice(0));
+    const names = Object.keys(zip.files)
+      .filter(n => /^ppt\/slides\/slide\d+\.xml$/.test(n))
+      .sort((a, b) => Number(a.match(/(\d+)\.xml/)[1]) - Number(b.match(/(\d+)\.xml/)[1]));
+    if (!names.length) return '<p>No slides found.</p>';
+    const out = [];
+    for (let i = 0; i < names.length; i++) {
+      const xml = await zip.files[names[i]].async('string');
+      const paras = [...xml.matchAll(/<a:p[ >][\s\S]*?<\/a:p>/g)].map(m =>
+        [...m[0].matchAll(/<a:t>([^<]*)<\/a:t>/g)].map(t => t[1]).join('')).filter(Boolean);
+      out.push('<div class="slide" data-slide="' + (i + 1) + '"><div class="snum">Slide ' + (i + 1) + ' / ' + names.length + '</div>' +
+        (paras.length ? paras.map((t, j) => j === 0 ? '<h2>' + escHtml(t) + '</h2>' : '<p>' + escHtml(t) + '</p>').join('') : '<p>(image slide — text only view)</p>') + '</div>');
+    }
+    return out.join('');
+  }
+  return '';
+}
+/* Render a non-PDF file into the media stage. Used by both presenter
+   (local preview, with native controls) and display (clean, synced). */
+async function showStage(kind, buf, name, mime) {
+  stopMedia();
+  const stage = $('mediaStage');
+  stage.innerHTML = '';
+  stage.className = ['text','docx','xlsx','pptx','html'].includes(kind) ? 'light' : '';
+  stage.style.display = 'block';
+  scrollBox.style.display = 'none';
+  const blob = new Blob([buf], { type: mimeFor(name, mime, kind) });
+  const inner = document.createElement('div');
+  if (kind === 'image') {
+    inner.className = 'stageInner';
+    mediaUrl = URL.createObjectURL(blob);
+    const img = document.createElement('img');
+    img.className = 'stageImg'; img.src = mediaUrl; img.alt = name;
+    inner.appendChild(img); stage.appendChild(inner);
+  } else if (kind === 'video' || kind === 'audio') {
+    inner.className = 'stageInner';
+    mediaUrl = URL.createObjectURL(blob);
+    if (kind === 'audio') {
+      const card = document.createElement('div'); card.className = 'audioCard';
+      card.innerHTML = '<div class="note">♪</div><div class="fname">' + escHtml(name) + '</div>';
+      inner.appendChild(card);
+    }
+    const el = document.createElement(kind);
+    el.src = mediaUrl; el.preload = 'auto'; el.playsInline = true;
+    if (role === 'presenter') el.controls = true;
+    inner.appendChild(el); stage.appendChild(inner);
+    mediaEl = el;
+    if (role === 'presenter') attachMediaSync(el);
+    updateMediaInfo();
+  } else if (kind === 'html') {
+    inner.className = 'stageInner'; inner.style.justifyContent = 'flex-start';
+    mediaUrl = URL.createObjectURL(blob);
+    const fr = document.createElement('iframe');
+    fr.className = 'stageFrame'; fr.sandbox = 'allow-scripts'; fr.src = mediaUrl;
+    inner.appendChild(fr); stage.appendChild(inner);
+  } else {
+    inner.className = 'doc';
+    if (kind === 'text') {
+      const text = new TextDecoder().decode(buf);
+      if (/\.csv$/i.test(name)) {
+        const rows = text.trim().split(/\r?\n/).map(r => r.split(','));
+        inner.innerHTML = '<table>' + rows.map((r, i) => '<tr>' + r.map(c =>
+          (i === 0 ? '<th>' : '<td>') + escHtml(c) + (i === 0 ? '</th>' : '</td>')).join('') + '</tr>').join('') + '</table>';
+      } else inner.innerHTML = '<pre>' + escHtml(text) + '</pre>';
+    } else {
+      inner.innerHTML = '<p>Opening ' + kindLabel(kind) + '…</p>';
+      stage.appendChild(inner);
+      try { inner.innerHTML = await officeHtml(kind, buf); }
+      catch (e) { inner.innerHTML = '<p>Could not open this ' + kindLabel(kind) + ' file in the browser. Convert it to PDF and try again.</p>'; }
+    }
+    if (!inner.parentNode) stage.appendChild(inner);
+  }
+  stage.scrollTop = 0;
+  applyStageZoom();
+}
+function applyStageZoom() {
+  const stage = $('mediaStage');
+  const img = stage.querySelector('img.stageImg');
+  if (img) { img.style.transform = 'scale(' + stageZoom + ')'; }
+  const doc = stage.querySelector('.doc');
+  if (doc) doc.style.fontSize = (16 * stageZoom) + 'px';
+}
+function fmtTime(sec) {
+  if (!isFinite(sec)) return '0:00';
+  const m = Math.floor(sec / 60), s = Math.floor(sec % 60);
+  return m + ':' + String(s).padStart(2, '0');
+}
+function updateMediaInfo() {
+  if (role !== 'presenter') return;
+  if (mediaEl) $('pageInfo').textContent = fmtTime(mediaEl.currentTime) + ' / ' + fmtTime(mediaEl.duration);
+  else if (activeKind) $('pageInfo').textContent = kindLabel(activeKind);
+}
+let lastViewSend = 0;
+function sendView(force) {
+  if (role !== 'presenter' || !connected || frozen || activeFile < 0 || activeKind === 'pdf') return;
+  const now = Date.now();
+  if (!force && now - lastViewSend < 400) return;
+  lastViewSend = now;
+  const stage = $('mediaStage');
+  const max = Math.max(1, stage.scrollHeight - stage.clientHeight);
+  publish({ type: 'view', id: fileId(files[activeFile]), kind: activeKind, zoom: stageZoom,
+    scrollRatio: stage.scrollTop / max,
+    time: mediaEl ? mediaEl.currentTime : 0,
+    playing: mediaEl ? !mediaEl.paused : false,
+    rate: mediaEl ? mediaEl.playbackRate : 1 }, 0).catch(() => {});
+}
+function attachMediaSync(el) {
+  ['play','pause','seeked','ratechange'].forEach(ev => el.addEventListener(ev, () => { updateMediaInfo(); sendView(true); }));
+  el.addEventListener('timeupdate', () => { updateMediaInfo(); sendView(false); });
+  el.addEventListener('loadedmetadata', updateMediaInfo);
+}
+$('mediaStage').addEventListener('scroll', () => { if (role === 'presenter') sendView(false); }, { passive: true });
+$('playOverlayBtn').onclick = () => {
+  $('playOverlay').style.display = 'none';
+  if (mediaEl) mediaEl.play().catch(() => {});
+};
+async function applyView(msg) {
+  if (msg.id && currentDisplayId && msg.id !== currentDisplayId) return;
+  if (typeof msg.zoom === 'number') { stageZoom = msg.zoom; applyStageZoom(); }
+  const stage = $('mediaStage');
+  if (typeof msg.scrollRatio === 'number' && stage.style.display !== 'none') {
+    const max = Math.max(0, stage.scrollHeight - stage.clientHeight);
+    stage.scrollTop = msg.scrollRatio * max;
+  }
+  if (mediaEl && typeof msg.time === 'number') {
+    if (Math.abs(mediaEl.currentTime - msg.time) > 1.2) { try { mediaEl.currentTime = msg.time; } catch (e) {} }
+    if (msg.rate) mediaEl.playbackRate = msg.rate;
+    if (msg.playing && mediaEl.paused) {
+      mediaEl.play().then(() => { $('playOverlay').style.display = 'none'; })
+        .catch(() => { $('playOverlay').style.display = 'flex'; });
+    } else if (!msg.playing && !mediaEl.paused) mediaEl.pause();
   }
 }
 
@@ -469,7 +674,7 @@ function renderFileList() {
   files.forEach((f, i) => {
     const chip = document.createElement('span'); chip.className = 'chip';
     const b = document.createElement('button');
-    b.textContent = (i === activeFile ? '● ' : '') + f.name + (sentIds[fileId(f)] ? ' ✓' : '');
+    b.textContent = (i === activeFile ? '● ' : '') + kindIcon(fileKind(f.name, f.type)) + ' ' + f.name + (sentIds[fileId(f)] ? ' ✓' : '');
     b.title = f.name;
     b.className = i === activeFile ? 'active' : '';
     b.onclick = () => { if (i !== activeFile) selectFile(i); };
@@ -493,17 +698,22 @@ async function removeFile(i) {
   if (wasActive) {
     activeFile = -1;
     if (files.length) { renderFileList(); selectFile(0); return; }
-    pdfDoc = null; pageEls = []; pagesEl.innerHTML = '';
+    pdfDoc = null; pageEls = []; pagesEl.innerHTML = ''; activeKind = null; hideStage(); scrollBox.style.display = '';
     $('emptyMsg').style.display = 'block';
-    $('emptyText').textContent = 'Pick your PDFs with the ＋ PDFs button.';
+    $('emptyText').textContent = 'Pick your files with the ＋ Files button.';
     $('presenterControls').style.display = 'none';
     if (connected) publish({ type: 'clear' }).catch(() => {});
   }
   renderFileList();
 }
 $('files').addEventListener('change', async e => {
-  const picked = [...e.target.files];
+  let picked = [...e.target.files];
   e.target.value = '';
+  const unsupported = picked.filter(f => !fileKind(f.name, f.type));
+  const tooBig = picked.filter(f => f.size > 100 * 1024 * 1024);
+  picked = picked.filter(f => fileKind(f.name, f.type) && f.size <= 100 * 1024 * 1024);
+  if (unsupported.length) setStatus('Skipped unsupported: ' + unsupported.map(f => f.name).join(', ') + ' — supported: PDF, image, video, audio, Word/Excel/PowerPoint, text. Convert others to PDF.', 'bad');
+  if (tooBig.length) setStatus('Skipped over 100 MB: ' + tooBig.map(f => f.name).join(', ') + ' — large media transfers slowly over the relay; use a smaller/compressed file.', 'bad');
   let firstNew = -1;
   picked.forEach(f => {
     if (!files.some(g => g.name === f.name && g.size === f.size)) {
@@ -514,18 +724,27 @@ $('files').addEventListener('change', async e => {
   picked.forEach(f => savePdfToDevice(f));
   renderFileList();
   if (activeFile < 0 && files.length) selectFile(firstNew >= 0 ? firstNew : 0);
-  else if (picked.length) setStatus(files.length + ' PDF' + (files.length > 1 ? 's' : '') + ' loaded — preparing them on the PC in the background…', 'ok');
-  files.forEach((f, i) => { if (i !== activeFile && !sentIds[fileId(f)]) enqueueSend(f, false); });
+  else if (picked.length && !unsupported.length && !tooBig.length) setStatus(files.length + ' file' + (files.length > 1 ? 's' : '') + ' loaded — preparing them on the PC in the background…', 'ok');
+  files.forEach((f, i) => { if (i !== activeFile && !sentIds[fileId(f)] && f.size <= 15 * 1024 * 1024) enqueueSend(f, false); });
 });
 
 async function selectFile(i) {
-  if (pdfDoc && activeFile >= 0 && activeFile !== i) {
-    const s = scrollState();
-    fileState[activeFile] = { page: s.page, ratio: s.ratio, zoom, rotation, inverted };
+  if (activeFile >= 0 && activeFile !== i) {
+    if (pdfDoc && activeKind === 'pdf') {
+      const s = scrollState();
+      fileState[activeFile] = { page: s.page, ratio: s.ratio, zoom, rotation, inverted };
+    } else if (activeKind) {
+      const stage = $('mediaStage');
+      const max = Math.max(1, stage.scrollHeight - stage.clientHeight);
+      fileState[activeFile] = { zoom: stageZoom, scrollRatio: stage.scrollTop / max,
+        time: mediaEl ? mediaEl.currentTime : 0 };
+      if (mediaEl) mediaEl.pause();
+    }
   }
   activeFile = i;
   const saved = fileState[i];
-  zoom = saved ? saved.zoom : 1;
+  zoom = saved && saved.zoom ? saved.zoom : 1;
+  stageZoom = zoom;
   rotation = saved ? (saved.rotation || 0) : 0;
   inverted = saved ? !!saved.inverted : false;
   document.body.classList.toggle('invert', inverted);
@@ -533,8 +752,24 @@ async function selectFile(i) {
   renderFileList();
   const buf = await files[i].arrayBuffer();
   currentBuf = buf;
-  await loadPdf(buf.slice(0));           // local preview copy
-  if (saved) applyScrollState(saved.page, saved.ratio);
+  activeKind = fileKind(files[i].name, files[i].type);
+  if (activeKind === 'pdf') {
+    hideStage(); scrollBox.style.display = '';
+    await loadPdf(buf.slice(0));           // local preview copy
+    if (saved && saved.page) applyScrollState(saved.page, saved.ratio);
+  } else {
+    pdfDoc = null; pageEls = []; pagesEl.innerHTML = '';
+    $('emptyMsg').style.display = 'none';
+    $('presenterControls').style.display = 'flex';
+    await showStage(activeKind, buf.slice(0), files[i].name, files[i].type);
+    if (saved) {
+      const stage = $('mediaStage');
+      const max = Math.max(0, stage.scrollHeight - stage.clientHeight);
+      stage.scrollTop = (saved.scrollRatio || 0) * max;
+      if (mediaEl && saved.time) { try { mediaEl.currentTime = saved.time; } catch (e) {} }
+    }
+    updateMediaInfo();
+  }
   if (frozen) {
     setStatus('Frozen ❄ — PC still shows the previous view. Unfreeze to update it.', 'ok');
     if (!sentIds[fileId(files[i])]) enqueueSend(files[i], false);
@@ -544,7 +779,7 @@ async function selectFile(i) {
   } else {
     enqueueSend(files[i], true);
   }
-  sendState(true);
+  sendState(true); sendView(true);
 }
 
 function enqueueSend(file, show) {
@@ -552,7 +787,7 @@ function enqueueSend(file, show) {
   if (sentIds[id] && !show) return;
   sendQueue = sendQueue.filter(q => fileId(q.file) !== id);
   if (show) sendQueue.unshift({ file, show }); else sendQueue.push({ file, show });
-  if (!connected) setStatus('Still connecting — PDFs will send automatically once connected.');
+  if (!connected) setStatus('Still connecting — files will send automatically once connected.');
   processQueue();
 }
 async function processQueue() {
@@ -570,16 +805,17 @@ async function sendPdf(file, show) {
   const CHUNK = 36 * 1024, total = Math.ceil(buf.byteLength / CHUNK);
   const bar = $('sendProgress'); bar.style.display = 'block'; bar.value = 0;
   try {
-    await publish({ type: 'pdf-start', id, name, total, size: buf.byteLength, show });
+    await publish({ type: 'pdf-start', id, name, total, size: buf.byteLength, show, kind: fileKind(name, file.type), mime: file.type || '' });
     for (let i = 0; i < total; i++) {
       await publish({ type: 'pdf-chunk', index: i,
         data: b64encode(new Uint8Array(buf.slice(i * CHUNK, (i + 1) * CHUNK))) });
       bar.value = Math.round(((i + 1) / total) * 100);
+      if (show && total > 40 && i % 20 === 0) setStatus('Sending “' + name + '” to the PC… ' + bar.value + '%');
     }
     await publish({ type: 'pdf-end', id, show });
-    if (show) { setStatus('Sent “' + name + '” to the PC ✓', 'ok'); sendState(true); }
+    if (show) { setStatus('Sent “' + name + '” to the PC ✓', 'ok'); sendState(true); sendView(true); }
   } catch (e) {
-    if (show) setStatus('Send failed (' + e.message + ') — tap the PDF again to retry.', 'bad');
+    if (show) setStatus('Send failed (' + e.message + ') — tap the file again to retry.', 'bad');
   }
   bar.style.display = 'none';
 }
@@ -629,7 +865,7 @@ function applyScrollState(page, ratio) {
   requestAnimationFrame(() => { suppressScrollSync = false; updatePageInfo(); });
 }
 function updatePageInfo() {
-  if (!pdfDoc) return;
+  if (!pdfDoc) { updateMediaInfo(); return; }
   const p = visiblePage();
   $('pageInfo').textContent = 'Page ' + p + ' of ' + pdfDoc.numPages;
   $('btnPrev').disabled = p <= 1;
@@ -640,8 +876,15 @@ function updatePageInfo() {
 async function showCached(id) {
   const entry = displayCache[id];
   if (!entry) { publish({ type: 'need', id }).catch(() => {}); return; }
-  displayLoading = true; currentDisplayId = id; zoom = 1;
-  await loadPdf(entry.buf.slice(0));
+  displayLoading = true; currentDisplayId = id; zoom = 1; stageZoom = 1;
+  activeKind = entry.kind || fileKind(entry.name, entry.mime);
+  if (activeKind === 'pdf' || !activeKind) { hideStage(); scrollBox.style.display = ''; await loadPdf(entry.buf.slice(0)); }
+  else {
+    pdfDoc = null; pageEls = []; pagesEl.innerHTML = '';
+    $('emptyMsg').style.display = 'none';
+    markDisplayConnected(); document.body.classList.add('has-pdf');
+    await showStage(activeKind, entry.buf.slice(0), entry.name, entry.mime);
+  }
   displayLoading = false;
   setBar('Connected ✓');
   if (pendingDisplayState && (!pendingDisplayState.id || pendingDisplayState.id === id)) {
@@ -654,7 +897,7 @@ async function onDisplayData(msg) {
   } else if (msg.type === 'remove') {
     delete displayCache[msg.id];
   } else if (msg.type === 'pdf-start') {
-    incoming = { id: msg.id, name: msg.name, chunks: new Array(msg.total), received: 0, total: msg.total, show: msg.show !== false };
+    incoming = { id: msg.id, name: msg.name, chunks: new Array(msg.total), received: 0, total: msg.total, show: msg.show !== false, kind: msg.kind || fileKind(msg.name, msg.mime), mime: msg.mime || '' };
     if (incoming.show) setBar('Receiving “' + msg.name + '”…');
   } else if (msg.type === 'pdf-chunk' && incoming) {
     incoming.chunks[msg.index] = b64decode(msg.data);
@@ -663,18 +906,20 @@ async function onDisplayData(msg) {
       Math.round((incoming.received / incoming.total) * 100) + '%');
   } else if (msg.type === 'pdf-end' && incoming) {
     const blob = new Blob(incoming.chunks, { type: 'application/pdf' });
-    const { id, name, show } = incoming;
+    const { id, name, show, kind, mime } = incoming;
     incoming = null;
-    displayCache[id] = { name, buf: await blob.arrayBuffer() };
+    displayCache[id] = { name, kind, mime, buf: await blob.arrayBuffer() };
     publish({ type: 'cached', id }).catch(() => {});
     if (show) await showCached(id);
   } else if (msg.type === 'clear') {
     currentDisplayId = null;
     document.body.classList.remove('has-pdf');
-    pdfDoc = null; pageEls = []; pagesEl.innerHTML = '';
+    pdfDoc = null; pageEls = []; pagesEl.innerHTML = ''; activeKind = null; hideStage(); scrollBox.style.display = '';
     $('emptyMsg').style.display = 'block';
     $('emptyText').textContent = 'Waiting for the phone…';
-    setBar('Phone connected ✓ Waiting for a PDF…');
+    setBar('Phone connected ✓ Waiting for a file…');
+  } else if (msg.type === 'view') {
+    if (displayLoading || incoming) pendingDisplayState = msg; else await applyView(msg);
   } else if (msg.type === 'state' && (displayLoading || incoming || (msg.id && msg.id !== currentDisplayId))) {
     pendingDisplayState = msg;
   } else if (msg.type === 'state' && pdfDoc) {
@@ -703,6 +948,7 @@ function pageCssWidth() {
 }
 async function loadPdf(buf) {
   pdfDoc = await pdfjsLib.getDocument({ data: buf }).promise;
+  hideStage(); scrollBox.style.display = '';
   $('emptyMsg').style.display = 'none';
   if (role === 'display') { markDisplayConnected(); document.body.classList.add('has-pdf'); }
   if (role === 'presenter') $('presenterControls').style.display = 'flex';
@@ -749,18 +995,26 @@ async function renderPageEl(wrap) {
   catch (e) { delete wrap.dataset.rendered; }
 }
 function setZoom(z) {
-  const s = pdfDoc ? scrollState() : null;
   zoom = Math.min(4, Math.max(0.4, z));
-  if (pdfDoc) { layoutPages(); if (s) applyScrollState(s.page, s.ratio); }
-  sendState(true);
+  stageZoom = zoom;
+  if (activeKind === 'pdf' && pdfDoc) { const s = scrollState(); layoutPages(); applyScrollState(s.page, s.ratio); }
+  else applyStageZoom();
+  sendState(true); sendView(true);
 }
-$('btnPrev').onclick = () => { applyScrollState(Math.max(1, visiblePage() - 1), 0); sendState(true); };
-$('btnNext').onclick = () => { applyScrollState(Math.min(pdfDoc.numPages, visiblePage() + 1), 0); sendState(true); };
+$('btnPrev').onclick = () => {
+  if (activeKind === 'pdf' && pdfDoc) { applyScrollState(Math.max(1, visiblePage() - 1), 0); sendState(true); }
+  else if (activeFile > 0) selectFile(activeFile - 1);
+};
+$('btnNext').onclick = () => {
+  if (activeKind === 'pdf' && pdfDoc) { applyScrollState(Math.min(pdfDoc.numPages, visiblePage() + 1), 0); sendState(true); }
+  else if (activeFile >= 0 && activeFile < files.length - 1) selectFile(activeFile + 1);
+};
 $('btnZoomIn').onclick = () => setZoom(zoom * 1.25);
 $('btnZoomOut').onclick = () => setZoom(zoom / 1.25);
 $('btnZoomFit').onclick = () => setZoom(1);
 document.addEventListener('keydown', e => {
-  if (role !== 'presenter' || !pdfDoc) return;
+  if (role !== 'presenter' || activeFile < 0) return;
+  if (e.target && (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA')) return;
   if (e.key === 'ArrowRight' || e.key === ' ') $('btnNext').click();
   if (e.key === 'ArrowLeft') $('btnPrev').click();
 });
@@ -792,7 +1046,7 @@ $('toolFreeze').onclick = async () => {
     const f = files[activeFile];
     if (sentIds[fileId(f)]) await publish({ type: 'show', id: fileId(f), name: f.name }).catch(() => {});
     else enqueueSend(f, true);
-    setTimeout(() => sendState(true), 350);
+    setTimeout(() => { sendState(true); sendView(true); }, 350);
   }
 };
 $('toolBlank').onclick = () => {
@@ -805,12 +1059,25 @@ $('toolPointer').onclick = () => {
   pointerMode = !pointerMode;
   $('toolPointer').classList.toggle('on', pointerMode);
   scrollBox.style.touchAction = pointerMode ? 'none' : '';
-  setStatus(pointerMode ? 'Pointer on ◎ — touch-drag on the PDF to point on the PC.' : 'Pointer off.', 'ok');
+  setStatus(pointerMode ? 'Pointer on ◎ — touch-drag on the file to point on the PC.' : 'Pointer off.', 'ok');
+  $('mediaStage').style.touchAction = pointerMode ? 'none' : '';
   if (!pointerMode && connected) publish({ type: 'pointer', on: false }, 0).catch(() => {});
 };
 let lastPointerSend = 0;
 function pointerEvent(e) {
-  if (!pointerMode || role !== 'presenter' || !pdfDoc) return;
+  if (!pointerMode || role !== 'presenter' || activeFile < 0) return;
+  if (activeKind !== 'pdf') {
+    const now0 = Date.now();
+    if (now0 - lastPointerSend < 50) return;
+    lastPointerSend = now0;
+    const r0 = $('mediaStage').getBoundingClientRect();
+    const dot0 = $('pointerDot');
+    dot0.style.left = e.clientX + 'px'; dot0.style.top = e.clientY + 'px'; dot0.style.display = 'block';
+    if (connected) publish({ type: 'pointer', on: true, id: fileId(files[activeFile]), page: 0,
+      x: (e.clientX - r0.left) / r0.width, y: (e.clientY - r0.top) / r0.height }, 0).catch(() => {});
+    return;
+  }
+  if (!pdfDoc) return;
   const now = Date.now();
   if (now - lastPointerSend < 50) return;
   lastPointerSend = now;
@@ -825,12 +1092,21 @@ function pointerEvent(e) {
     }
   }
 }
-scrollBox.addEventListener('pointerdown', pointerEvent);
-scrollBox.addEventListener('pointermove', e => { if (e.buttons || e.pointerType === 'touch') pointerEvent(e); });
-scrollBox.addEventListener('pointerup', () => { $('pointerDot').style.display = 'none'; if (pointerMode && connected) publish({ type: 'pointer', on: false }, 0).catch(() => {}); });
+[scrollBox, $('mediaStage')].forEach(el => {
+  el.addEventListener('pointerdown', pointerEvent);
+  el.addEventListener('pointermove', e => { if (e.buttons || e.pointerType === 'touch') pointerEvent(e); });
+  el.addEventListener('pointerup', () => { $('pointerDot').style.display = 'none'; if (pointerMode && connected) publish({ type: 'pointer', on: false }, 0).catch(() => {}); });
+});
 function showPointer(msg) {
   const dot = $('pointerDot');
   if (!msg.on || (msg.id && currentDisplayId && msg.id !== currentDisplayId)) { dot.style.display = 'none'; return; }
+  if (msg.page === 0) {
+    const r0 = $('mediaStage').getBoundingClientRect();
+    dot.style.left = (r0.left + msg.x * r0.width) + 'px';
+    dot.style.top = (r0.top + msg.y * r0.height) + 'px';
+    dot.style.display = 'block';
+    return;
+  }
   const el = pageEls[msg.page - 1];
   if (!el) { dot.style.display = 'none'; return; }
   const r = el.getBoundingClientRect();
@@ -863,7 +1139,7 @@ $('pageInfo').onclick = () => {
 $('toolThumbs').onclick = async () => {
   const strip = $('thumbStrip');
   if (strip.style.display === 'flex') { strip.style.display = 'none'; return; }
-  if (!pdfDoc) { setStatus('Load a PDF first.', 'bad'); return; }
+  if (!pdfDoc) { setStatus('Open a PDF first for this tool.', 'bad'); return; }
   strip.innerHTML = ''; strip.style.display = 'flex';
   for (let i = 1; i <= pdfDoc.numPages; i++) {
     const box = document.createElement('div'); box.className = 'thumb';
@@ -881,7 +1157,7 @@ $('toolThumbs').onclick = async () => {
   }
 };
 $('toolSearch').onclick = async () => {
-  if (!pdfDoc) { setStatus('Load a PDF first.', 'bad'); return; }
+  if (!pdfDoc) { setStatus('Open a PDF first for this tool.', 'bad'); return; }
   const term = await new Promise(res => miniPrompt('Search text in this PDF', searchTerm, 'search', res));
   if (!term) return;
   if (term !== searchTerm) {
@@ -904,7 +1180,7 @@ $('toolSearch').onclick = async () => {
 $('toolOutline').onclick = async () => {
   const box = $('outlineBox');
   if (box.style.display === 'block') { box.style.display = 'none'; return; }
-  if (!pdfDoc) { setStatus('Load a PDF first.', 'bad'); return; }
+  if (!pdfDoc) { setStatus('Open a PDF first for this tool.', 'bad'); return; }
   let outline = null;
   try { outline = await pdfDoc.getOutline(); } catch (e) {}
   box.innerHTML = '';
@@ -976,22 +1252,22 @@ async function restoreSavedPdfs() {
     let added = 0;
     all.sort((a, b) => a.ts - b.ts).forEach(rec => {
       if (!files.some(f => fileId(f) === rec.id)) {
-        files.push(new File([rec.blob], rec.name, { type: 'application/pdf' }));
+        files.push(new File([rec.blob], rec.name, { type: rec.type || '' }));
         added++;
       }
     });
     if (added) {
       renderFileList();
-      setStatus(added + ' saved PDF' + (added > 1 ? 's' : '') + ' restored — tap a chip above to display.', 'ok');
+      setStatus(added + ' saved file' + (added > 1 ? 's' : '') + ' restored — tap a chip above to display.', 'ok');
     }
   } catch (e) {}
 }
 $('toolClearSaved').onclick = async () => {
-  if (!confirm('Remove saved PDFs from this phone? Loaded chips stay until you remove them.')) return;
+  if (!confirm('Remove saved files from this phone? Loaded chips stay until you remove them.')) return;
   try {
     const db = await idb();
     db.transaction('files', 'readwrite').objectStore('files').clear();
-    setStatus('Saved PDFs cleared from this phone.', 'ok');
+    setStatus('Saved files cleared from this phone.', 'ok');
   } catch (e) { setStatus('Could not clear saved PDFs.', 'bad'); }
 };
 /* QR join on display: QR carries the room password in the URL fragment
