@@ -32,7 +32,7 @@
 </style>
 </head>
 <body>
-<header><h1>📄 PDF Cast</h1><span id="status">Enter the same password on phone and PC.</span></header>
+<header><h1>📄 PDF Cast <small style="color:var(--muted);font-size:12px">v2</small></h1><span id="status">Enter the same password on phone and PC.</span></header>
 <main>
   <section class="card" id="setupCard">
     <label for="password">Room password (same on both devices — use a long passphrase)</label>
@@ -81,8 +81,38 @@ let peer = null, conn = null;
 let pdfDoc = null, pageNum = 1, zoom = 1, renderTask = null;
 let files = [], activeFile = -1;          // presenter only
 let incoming = null;                       // display: {name, chunks:[], total, received}
+let pendingSend = false;                   // presenter: PDF picked before channel opened
 
 function setStatus(msg, cls) { statusEl.textContent = msg; statusEl.className = cls || ''; }
+
+async function iceServers() {
+  const servers = [
+    { urls: 'stun:stun.l.google.com:19302' },
+    { urls: 'stun:stun1.l.google.com:19302' },
+    { urls: 'turn:openrelay.metered.ca:80', username: 'openrelayproject', credential: 'openrelayproject' },
+    { urls: 'turn:openrelay.metered.ca:443', username: 'openrelayproject', credential: 'openrelayproject' },
+    { urls: 'turn:openrelay.metered.ca:443?transport=tcp', username: 'openrelayproject', credential: 'openrelayproject' },
+  ];
+  try { // Open Relay static-auth: time-limited credential from its public shared secret
+    const username = (Math.floor(Date.now() / 1000) + 86400) + ':pdfcast';
+    const key = await crypto.subtle.importKey('raw', new TextEncoder().encode('openrelayprojectsecret'),
+      { name: 'HMAC', hash: 'SHA-1' }, false, ['sign']);
+    const sig = await crypto.subtle.sign('HMAC', key, new TextEncoder().encode(username));
+    const credential = btoa(String.fromCharCode(...new Uint8Array(sig)));
+    servers.push(
+      { urls: 'turn:staticauth.openrelay.metered.ca:80', username, credential },
+      { urls: 'turn:staticauth.openrelay.metered.ca:443', username, credential },
+      { urls: 'turns:staticauth.openrelay.metered.ca:443?transport=tcp', username, credential });
+  } catch (e) { /* STUN + static TURN entries above still apply */ }
+  return servers;
+}
+
+function watchIce(c, report) {
+  const pc = c && c.peerConnection;
+  if (pc) pc.addEventListener('iceconnectionstatechange', () =>
+    report('Network path: ' + pc.iceConnectionState + (pc.iceConnectionState === 'failed'
+      ? ' — direct/relay connection blocked between these networks.' : '')));
+}
 
 async function roomId(password) {
   const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode('pdf-cast:' + password));
@@ -95,19 +125,22 @@ async function start(chosenRole) {
   if (password.length < 8) { setStatus('Use a passphrase of at least 8 characters.', 'bad'); return; }
   role = chosenRole;
   const room = await roomId(password);
+  const config = { iceServers: await iceServers() };
   $('setupCard').style.display = 'none';
 
   if (role === 'display') {
     document.body.classList.add('display');
     $('presenterControls').style.display = 'none';
     $('viewerWrap').style.display = 'block';
-    peer = new Peer(room + '-display');
+    peer = new Peer(room + '-display', { config });
     peer.on('open', () => { $('displayBar').textContent = 'Ready — now tap Presenter on the phone with the same password.'; });
     peer.on('connection', c => {
       conn = c;
       conn.on('data', onDisplayData);
+      conn.on('open', () => { $('displayBar').textContent = 'Phone connected ✓ Waiting for a PDF…'; });
       conn.on('close', () => { $('displayBar').textContent = 'Phone disconnected. Waiting for it to reconnect…'; });
-      $('displayBar').textContent = 'Phone connected. Waiting for a PDF…';
+      watchIce(conn, m => { $('displayBar').textContent = m; });
+      $('displayBar').textContent = 'Phone found — opening the connection…';
     });
     peer.on('error', e => {
       $('displayBar').textContent = e.type === 'unavailable-id'
@@ -116,16 +149,28 @@ async function start(chosenRole) {
     });
   } else {
     $('presenterCard').style.display = 'block';
-    peer = new Peer(); // random id; only the display needs the fixed room id
+    peer = new Peer(undefined, { config }); // random id; only the display needs the fixed room id
     peer.on('open', () => connectToDisplay(room));
     peer.on('error', e => setStatus('Connection error: ' + e.type, 'bad'));
   }
 }
 
 function connectToDisplay(room) {
-  setStatus('Connecting to the PC display…');
-  conn = peer.connect(room + '-display', { reliable: true });
-  conn.on('open', () => setStatus('Connected to PC display ✓ Pick your PDFs below.', 'ok'));
+  setStatus('Connecting to the PC display… (can take up to ~20s across networks)');
+  conn = peer.connect(room + '-display');
+  watchIce(conn, m => { if (!conn.open) setStatus(m); });
+  const timer = setTimeout(() => {
+    if (!conn.open) setStatus('Could not open a connection to the PC — the networks are blocking the direct/relay path. Try the phone on Wi-Fi, or tell Smarty which networks both devices are on.', 'bad');
+  }, 25000);
+  conn.on('open', async () => {
+    clearTimeout(timer);
+    setStatus('Connected to PC display ✓ Pick your PDFs below.', 'ok');
+    if (pendingSend && activeFile >= 0) {          // PDF was picked while connecting
+      pendingSend = false;
+      await sendPdf(files[activeFile].name, await files[activeFile].arrayBuffer());
+      sendState();
+    }
+  });
   conn.on('close', () => setStatus('Disconnected from PC. Reload to reconnect.', 'bad'));
   conn.on('error', () => setStatus('Could not reach the PC. Is Display open there with the same password?', 'bad'));
   // PeerJS surfaces a missing display as a peer-level error:
@@ -157,7 +202,11 @@ async function selectFile(i) {
 }
 
 async function sendPdf(name, buf) {
-  if (!conn || !conn.open) { setStatus('Not connected to PC yet — PDF shown on phone only.', 'bad'); return; }
+  if (!conn || !conn.open) {
+    pendingSend = true;
+    setStatus('Still connecting to the PC — this PDF will send automatically once connected.');
+    return;
+  }
   const CHUNK = 64 * 1024, total = Math.ceil(buf.byteLength / CHUNK);
   const bar = $('sendProgress'); bar.style.display = 'block'; bar.value = 0;
   conn.send({ type: 'pdf-start', name, total, size: buf.byteLength });
