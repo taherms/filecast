@@ -229,7 +229,7 @@
 </head>
 <body>
 <header>
-  <h1><span class="star">✦</span> FileCast <small id="appVersion">v9.1</small></h1>
+  <h1><span class="star">✦</span> FileCast <small id="appVersion">v9.2</small></h1>
   <span id="status">Enter the same password on phone and PC.</span>
   <button id="aboutBtn" title="About FileCast" aria-label="About FileCast">ⓘ</button>
 </header>
@@ -343,7 +343,7 @@
 <div id="aboutOverlay"><div id="aboutCard">
   <div class="ornament">✦ ✦ ✦</div>
   <h3>FileCast</h3>
-  <p class="ver">Version <span id="aboutVersion">v9.1</span> · Free &amp; open source</p>
+  <p class="ver">Version <span id="aboutVersion">v9.2</span> · Free &amp; open source</p>
   <p>Present PDFs, photos, video, audio and documents from any phone — displayed live on the PC, even on different networks.</p>
   <ul>
     <li>📄 PDF · 🖼️ Image · 🎬 Video · 🎵 Audio</li>
@@ -1155,9 +1155,9 @@ $('files').addEventListener('change', async e => {
   });
   picked.forEach(f => savePdfToDevice(f));
   renderFileList();
-  if (activeFile < 0 && files.length) selectFile(firstNew >= 0 ? firstNew : 0);
+  if (activeFile < 0 && files.length) { const pi = picked.length ? files.findIndex(g => fileId(g) === fileId(picked[0])) : -1; selectFile(firstNew >= 0 ? firstNew : (pi >= 0 ? pi : 0)); }
   else if (picked.length && !unsupported.length && !tooBig.length) setStatus(files.length + ' file' + (files.length > 1 ? 's' : '') + ' loaded — preparing them on the PC in the background…', 'ok');
-  files.forEach((f, i) => { if (i !== activeFile && !f.board && !sentIds[fileId(f)] && f.size <= 15 * 1024 * 1024) enqueueSend(f, false); });
+  picked.forEach(f => { const i = files.findIndex(g => fileId(g) === fileId(f)); if (i >= 0 && i !== activeFile && !f.board && !sentIds[fileId(f)] && f.size <= 15 * 1024 * 1024) enqueueSend(files[i], false); });
 });
 
 async function selectFile(i) {
