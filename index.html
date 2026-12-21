@@ -184,6 +184,9 @@
   #playOverlay{position:absolute;inset:0;display:none;align-items:center;justify-content:center;z-index:9;background:rgba(8,31,23,.45)}
   #playOverlay button{font-size:19px;padding:16px 30px;border-radius:999px;border:1px solid var(--gold);background:rgba(11,61,46,.94);color:#f7efdb}
   #reconnectBtnP{flex:0 0 auto;padding:7px 10px;border-radius:999px;border:1px solid var(--line);background:#fff;font-size:13px}
+  #closeBtnP{flex:0 0 auto;padding:7px 11px;border-radius:999px;border:1px solid #e0b4b4;background:#fff5f5;color:#b3261e;font-size:13px;font-weight:600}
+  #closeBtnD{display:none;position:fixed;left:10px;bottom:44px;z-index:8;padding:8px 14px;border-radius:999px;border:1px solid rgba(224,180,180,.8);background:rgba(90,20,16,.88);color:#ffe9e6;font-size:13px}
+  body.display #closeBtnD{display:block}
   #reconnectBtnD{display:none;position:fixed;right:10px;bottom:44px;z-index:8;padding:8px 14px;border-radius:999px;border:1px solid var(--gold);background:rgba(11,61,46,.92);color:#f7efdb;font-size:13px}
   body.display #reconnectBtnD{display:block}
   body.display.has-pdf:not(.disconnected) #reconnectBtnD{display:none}
@@ -221,7 +224,7 @@
 </head>
 <body>
 <header>
-  <h1><span class="star">✦</span> FileCast <small id="appVersion">v8.1</small></h1>
+  <h1><span class="star">✦</span> FileCast <small id="appVersion">v8.2</small></h1>
   <span id="status">Enter the same password on phone and PC.</span>
   <button id="aboutBtn" title="About FileCast" aria-label="About FileCast">ⓘ</button>
 </header>
@@ -251,6 +254,7 @@
     <span id="timer" title="Session timer — tap to reset"></span>
     <button id="reconnectBtnP" title="Reconnect to PC">🔄</button>
     <button id="toolsBtn" title="Presenter tools">⚙ Tools</button>
+    <button id="closeBtnP" title="Close connection and go back to the main page">✕ Close</button>
     <progress id="sendProgress" max="100" value="0"></progress>
   </div>
 
@@ -322,6 +326,7 @@
 <div id="pointerDot"></div>
 <button id="qrBtn">▦ QR join</button>
 <button id="reconnectBtnD" title="Reconnect">🔄 Reconnect</button>
+<button id="closeBtnD" title="Close connection and go back to the main page">✕ Close</button>
 <div id="qrOverlay"><div id="qrCard"><h3>✦ Scan to present</h3><div id="qrBox"></div><p id="qrStatus">Waiting for the phone…</p><p>Scan with the phone camera — it connects automatically,<br>no password needed on the phone.</p><p style="font-size:12px">Or open this page on the phone and enter the same<br>room password manually. Tap anywhere to hide this QR.</p></div></div>
 <div id="displayBar">Waiting for the phone to connect and send a file…</div>
 
@@ -329,7 +334,7 @@
 <div id="aboutOverlay"><div id="aboutCard">
   <div class="ornament">✦ ✦ ✦</div>
   <h3>FileCast</h3>
-  <p class="ver">Version <span id="aboutVersion">v8.1</span> · Free &amp; open source</p>
+  <p class="ver">Version <span id="aboutVersion">v8.2</span> · Free &amp; open source</p>
   <p>Present PDFs, photos, video, audio and documents from any phone — displayed live on the PC, even on different networks.</p>
   <ul>
     <li>📄 PDF · 🖼️ Image · 🎬 Video · 🎵 Audio</li>
@@ -598,12 +603,50 @@ function reconnectNow(manual) {
 }
 $('reconnectBtnP').onclick = () => reconnectNow(true);
 $('reconnectBtnD').onclick = () => reconnectNow(true);
+/* Close connection and return to the main (setup) page. Loaded files and
+   markings stay on this device, so reconnecting is quick. */
+async function closeConnection() {
+  if (!role) return;
+  if (!confirm('Close this connection and go back to the main page?')) return;
+  try { if (client && client.connected) await Promise.race([
+    publish({ type: 'bye' }), new Promise(r => setTimeout(r, 800))]); } catch (e) {}
+  connectGen++;
+  if (client) { try { client.end(true); } catch (e) {} client = null; }
+  if (wakeLock) { try { wakeLock.release(); } catch (e) {} wakeLock = null; }
+  role = null; connected = false; established = false; pongSeen = false;
+  needsResync = false; frozen = false; blanked = false; pointerMode = false;
+  currentDisplayId = null; incoming = null; sendQueue = []; sending = false;
+  if (typeof setMarkMode === 'function') setMarkMode(false);
+  document.body.classList.remove('display','connected','disconnected','has-pdf','show-bar','marking','invert');
+  $('blankOverlay').style.display = 'none';
+  $('qrOverlay').style.display = 'none';
+  $('pointerDot').style.display = 'none';
+  hideStage(); scrollBox.style.display = '';
+  pdfDoc = null; pageEls = []; pagesEl.innerHTML = ''; activeKind = null; activeFile = -1;
+  $('emptyMsg').style.display = 'block';
+  $('emptyText').textContent = 'Waiting…';
+  $('presenterControls').style.display = 'none';
+  $('presenterBar').style.display = 'none';
+  $('toolsBar').style.display = 'none';
+  $('drawBar').style.display = 'none';
+  $('viewerWrap').style.display = 'none';
+  $('setupWrap').style.display = 'flex';
+  renderFileList();
+  setStatus('Connection closed — enter the password and choose Display or Presenter to start again.', 'ok');
+}
+$('closeBtnP').onclick = closeConnection;
+$('closeBtnD').onclick = closeConnection;
 
 async function onMessage(topic, payload) {
   let msg;
   try { msg = await decryptMsg(payload.toString()); } catch (e) { return; }
   if (role === 'display') {
-    if (msg.type === 'blank') {
+    if (msg.type === 'bye') {
+      document.body.classList.remove('connected');
+      document.body.classList.add('disconnected');
+      setBar('Phone closed the connection — waiting for the phone…');
+      if (!pdfDoc && !activeKind) showQrJoin();
+    } else if (msg.type === 'blank') {
       $('blankOverlay').style.display = msg.on ? 'flex' : 'none';
     } else if (msg.type === 'pointer') {
       showPointer(msg);
@@ -614,6 +657,10 @@ async function onMessage(topic, payload) {
     } else {
       onDisplayData(msg);
     }
+  } else if (msg.type === 'bye') {
+    connected = false; pongSeen = false; needsResync = true;
+    document.body.classList.add('disconnected');
+    setStatus('PC closed the connection — reopen Display on the PC, or tap ✕ Close to go back.', 'bad');
   } else if (msg.type === 'have') {
     lastPongAt = Date.now();
     if (haveWaiters[msg.id]) { haveWaiters[msg.id](new Set(msg.indices || [])); delete haveWaiters[msg.id]; }
