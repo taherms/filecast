@@ -221,7 +221,7 @@
 </head>
 <body>
 <header>
-  <h1><span class="star">✦</span> FileCast <small id="appVersion">v8.0</small></h1>
+  <h1><span class="star">✦</span> FileCast <small id="appVersion">v8.1</small></h1>
   <span id="status">Enter the same password on phone and PC.</span>
   <button id="aboutBtn" title="About FileCast" aria-label="About FileCast">ⓘ</button>
 </header>
@@ -329,7 +329,7 @@
 <div id="aboutOverlay"><div id="aboutCard">
   <div class="ornament">✦ ✦ ✦</div>
   <h3>FileCast</h3>
-  <p class="ver">Version <span id="aboutVersion">v8.0</span> · Free &amp; open source</p>
+  <p class="ver">Version <span id="aboutVersion">v8.1</span> · Free &amp; open source</p>
   <p>Present PDFs, photos, video, audio and documents from any phone — displayed live on the PC, even on different networks.</p>
   <ul>
     <li>📄 PDF · 🖼️ Image · 🎬 Video · 🎵 Audio</li>
@@ -1298,6 +1298,11 @@ async function renderAnnotations(wrap, page, pageNum) {
   let annotations = [];
   try { annotations = await page.getAnnotations({ intent: 'display' }); } catch (e) {}
   if (!annotations.length) return;
+  // Markup/ink/shape annotations often have no appearance stream and the
+  // annotation layer renders empty sections for them — draw those ourselves.
+  drawAnnotationsFallback(div, annotations.filter(an =>
+    ['Highlight','Underline','StrikeOut','Squiggly','Ink','Square','Circle','Line','PolyLine','Polygon'].includes(an.subtype)),
+    viewport, page);
   let rendered = false;
   try {
     if (pdfjsLib.AnnotationLayer) {
@@ -1318,7 +1323,8 @@ async function renderAnnotations(wrap, page, pageNum) {
       rendered = div.childElementCount > 0;
     }
   } catch (e) { rendered = false; }
-  if (!rendered) drawAnnotationsFallback(div, annotations, viewport, page);
+  if (!rendered) drawAnnotationsFallback(div, annotations.filter(an =>
+    !['Highlight','Underline','StrikeOut','Squiggly','Ink','Square','Circle','Line','PolyLine','Polygon'].includes(an.subtype)), viewport, page);
 }
 function drawAnnotationsFallback(div, annotations, viewport, page) {
   const cv = document.createElement('canvas');
@@ -1336,7 +1342,13 @@ function drawAnnotationsFallback(div, annotations, viewport, page) {
       if (an.subtype === 'Highlight' || an.subtype === 'Underline' || an.subtype === 'StrikeOut' || an.subtype === 'Squiggly') {
         ctx.fillStyle = col(an.color, 0.4);
         const qp = an.quadPoints;
-        if (qp && qp.length >= 8) {
+        if (qp && qp.length >= 4 && typeof qp[0] === 'object') {
+          for (let k = 0; k + 3 < qp.length; k += 4) {
+            ctx.beginPath();
+            for (let j = 0; j < 4; j++) { const [x, y] = toXY(qp[k+j].x, qp[k+j].y); j ? ctx.lineTo(x, y) : ctx.moveTo(x, y); }
+            ctx.closePath(); ctx.fill();
+          }
+        } else if (qp && qp.length >= 8) {
           for (let k = 0; k < qp.length; k += 8) {
             const pts = [];
             for (let j = 0; j < 8; j += 2) pts.push(toXY(qp[k+j], qp[k+j+1]));
@@ -1354,7 +1366,7 @@ function drawAnnotationsFallback(div, annotations, viewport, page) {
         ctx.lineCap = 'round'; ctx.lineJoin = 'round';
         an.inkLists.forEach(list => {
           ctx.beginPath();
-          list.forEach((pt, j) => { const [x, y] = toXY(pt.x, pt.y); j ? ctx.lineTo(x, y) : ctx.moveTo(x, y); });
+          list.forEach((pt, j) => { const [x, y] = Array.isArray(pt) ? toXY(pt[0], pt[1]) : toXY(pt.x, pt.y); j ? ctx.lineTo(x, y) : ctx.moveTo(x, y); });
           ctx.stroke();
         });
       } else if (an.subtype === 'Square' || an.subtype === 'Circle') {
