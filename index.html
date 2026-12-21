@@ -326,7 +326,7 @@
 </head>
 <body>
 <header>
-  <h1><span class="star">✦</span> FileCast <small id="appVersion">v9.3</small></h1>
+  <h1><span class="star">✦</span> FileCast <small id="appVersion">v9.4</small></h1>
   <span id="status">Enter the same password on phone and PC.</span>
   <button id="aboutBtn" title="About FileCast" aria-label="About FileCast">ⓘ</button>
 </header>
@@ -440,7 +440,7 @@
 <div id="aboutOverlay"><div id="aboutCard">
   <div class="ornament">✦ ✦ ✦</div>
   <h3>FileCast</h3>
-  <p class="ver">Version <span id="aboutVersion">v9.3</span> · Free &amp; open source</p>
+  <p class="ver">Version <span id="aboutVersion">v9.4</span> · Free &amp; open source</p>
   <p>Present PDFs, photos, video, audio and documents from any phone — displayed live on the PC, even on different networks.</p>
   <ul>
     <li>📄 PDF · 🖼️ Image · 🎬 Video · 🎵 Audio</li>
@@ -519,7 +519,7 @@ const BROKERS = [
   'wss://test.mosquitto.org:8081/',
 ];
 
-function setStatus(msg, cls) { statusEl.textContent = msg; statusEl.className = cls || ''; }
+function setStatus(msg, cls) { statusEl.textContent = msg; statusEl.title = msg; statusEl.className = cls || ''; }
 function setBar(msg) { $('displayBar').textContent = msg; const q=$('qrStatus'); if(q) q.textContent = msg; }
 
 function b64encode(bytes) {
@@ -1213,6 +1213,8 @@ function renderFileList() {
     chip.appendChild(b); chip.appendChild(x);
     list.appendChild(chip);
   });
+  const act = list.querySelector('.chip .active');
+  if (act) act.scrollIntoView({ block: 'nearest', inline: 'nearest' });
 }
 async function removeFile(i) {
   const wasActive = i === activeFile;
