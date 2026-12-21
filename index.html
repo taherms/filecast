@@ -227,7 +227,7 @@
 </head>
 <body>
 <header>
-  <h1><span class="star">✦</span> FileCast <small id="appVersion">v8.4</small></h1>
+  <h1><span class="star">✦</span> FileCast <small id="appVersion">v9.0</small></h1>
   <span id="status">Enter the same password on phone and PC.</span>
   <button id="aboutBtn" title="About FileCast" aria-label="About FileCast">ⓘ</button>
 </header>
@@ -238,7 +238,8 @@
       <h2>FileCast</h2>
       <p class="sub">Present PDFs, photos, video, audio &amp; documents from any phone, display live on the PC</p>
       <label for="password">Room password — same on both devices</label>
-      <input id="password" type="password" autocomplete="off" placeholder="a long passphrase">
+      <input id="presenterName" type="text" placeholder="Your name (presenter, optional)" autocomplete="off" style="margin-bottom:8px">
+    <input id="password" type="password" autocomplete="off" placeholder="a long passphrase">
       <label style="display:flex;gap:8px;align-items:center;justify-content:center;text-transform:none;letter-spacing:0;margin-top:14px;cursor:pointer">
         <input id="remember" type="checkbox"> Remember password &amp; role on this device
       </label>
@@ -262,6 +263,7 @@
   </div>
 
   <div id="toolsBar">
+    <button id="controlBtn" title="Multi-presenter control">🎤 Release control</button>
     <button id="toolFreeze">❄ Freeze</button>
     <button id="toolBlank">✦ Blank PC</button>
     <button id="toolPointer">◎ Pointer</button>
@@ -338,13 +340,14 @@
 <div id="aboutOverlay"><div id="aboutCard">
   <div class="ornament">✦ ✦ ✦</div>
   <h3>FileCast</h3>
-  <p class="ver">Version <span id="aboutVersion">v8.4</span> · Free &amp; open source</p>
+  <p class="ver">Version <span id="aboutVersion">v9.0</span> · Free &amp; open source</p>
   <p>Present PDFs, photos, video, audio and documents from any phone — displayed live on the PC, even on different networks.</p>
   <ul>
     <li>📄 PDF · 🖼️ Image · 🎬 Video · 🎵 Audio</li>
     <li>📝 Word · 📊 Excel · 📽️ PowerPoint · 🗒️ Text</li>
     <li>▦ QR scan connects the phone automatically</li>
     <li>❄ Freeze · ✦ Blank · ◎ Pointer · 🔍 Search</li>
+    <li>🎤 Multiple presenters, one PC: first presenter casts, others wait and load files; on Release control the next presenter automatically becomes active and can continue the same file or cast a new one</li>
     <li>🖊️ Mark on any file · ✏️ Blank board with backgrounds, pens &amp; colours</li>
     <li>📌 PDF annotations/markings already in the file are shown (no flattening needed)</li>
     <li>🔒 End-to-end encrypted — the room password names the room and encrypts everything through the relay</li>
@@ -391,6 +394,13 @@ let pendingDisplayState = null, displayLoading = false, currentDisplayId = null,
 let wakeLock = null;
 let frozen = false, blanked = false, pointerMode = false, inverted = false, rotation = 0;
 let roomPassword = ''; let preserveRemember = false;
+/* Multi-presenter: one active presenter controls the PC; others wait.
+   Display grants control automatically (first come / longest waiting);
+   nothing to select on the PC. */
+const presenterId = 'p-' + Math.random().toString(36).slice(2, 12);
+let presenterName = '', controlActive = false, controlKnown = false, releasedSelf = false;
+let activePresenterName = '', pcCurrentId = null, pcCurrentName = '';
+let displayPresenters = {}, activePid = null, presenterSeq = 0, incomingFromPc = null;
 let activeKind = null, mediaEl = null, mediaUrl = null, stageZoom = 1;
 let currentBuf = null, sessionStart = null, timerInt = null, searchHits = [], searchIdx = -1, searchTerm = '';
 const fileId = f => f.name + ':' + f.size;
@@ -452,6 +462,14 @@ async function decryptMsg(str) {
 
 async function publish(obj, qos) {
   if (!client || !client.connected) throw new Error('relay not connected');
+  if (role === 'presenter') {
+    obj = Object.assign({}, obj, { pid: presenterId, pname: presenterName, wantControl: !releasedSelf });
+    if (!controlActive && !['ping','release','bye','request-file'].includes(obj.type))
+      throw new Error('waiting for control');
+  }
+  if (role === 'display' && ['pong','control','ready'].includes(obj.type))
+    obj = Object.assign({}, obj, { activePid, currentId: currentDisplayId,
+      currentName: currentDisplayId && displayCache[currentDisplayId] ? displayCache[currentDisplayId].name : '' });
   const payload = await encryptMsg(obj);
   const c = client;
   await Promise.race([
@@ -483,6 +501,7 @@ async function start(chosenRole) {
   const password = $('password').value.trim();
   if (password.length < 8) { setStatus('Use a passphrase of at least 8 characters.', 'bad'); return; }
   role = chosenRole; roomPassword = password;
+  presenterName = ($('presenterName').value || '').trim().slice(0, 40);
   if ($('remember').checked) {
     try { localStorage.setItem('pdfcast-remember', JSON.stringify({ password, role })); } catch (e) {}
     $('forgetBtn').style.display = 'block';
@@ -566,7 +585,7 @@ async function connectLoopOnce(gen) {
         await subscribeIn(c);   // clean session: subscriptions are lost on reconnect
         publish({ type: 'ping' }).catch(() => {});
       });
-      if (!pingTimer) pingTimer = setInterval(() => publish({ type: 'ping' }).catch(() => {}), 10000);
+      if (!pingTimer) pingTimer = setInterval(() => publish({ type: 'ping' }).catch(() => {}), 3000);
       if (!watchdogTimer) watchdogTimer = setInterval(() => {
         if (role === 'presenter' && connected && lastPongAt && Date.now() - lastPongAt > 45000) {
           setStatus('No response from PC — reconnecting automatically…', 'bad');
@@ -631,6 +650,7 @@ async function closeConnection() {
   if (wakeLock) { try { wakeLock.release(); } catch (e) {} wakeLock = null; }
   role = null; connected = false; established = false; pongSeen = false;
   needsResync = false; frozen = false; blanked = false; pointerMode = false;
+  controlActive = false; controlKnown = false; releasedSelf = false; updateControlBtn();
   currentDisplayId = null; incoming = null; sendQueue = []; sending = false;
   if (typeof setMarkMode === 'function') setMarkMode(false);
   document.body.classList.remove('display','connected','disconnected','has-pdf','show-bar','marking','invert');
@@ -653,27 +673,166 @@ async function closeConnection() {
 $('closeBtnP').onclick = closeConnection;
 $('closeBtnD').onclick = closeConnection;
 
-async function onMessage(topic, payload) {
-  let msg;
-  try { msg = await decryptMsg(payload.toString()); } catch (e) { return; }
-  if (role === 'display') {
-    if (msg.type === 'bye') {
+
+/* ---------- multi-presenter control ---------- */
+function updateControlBtn() {
+  const b = $('controlBtn'); if (!b) return;
+  b.textContent = controlActive ? '🎤 Release control' : '🎤 Take control';
+  b.classList.toggle('on', controlActive);
+}
+function resyncActiveFile() {
+  if (!controlActive || activeFile < 0) return;
+  const f = files[activeFile];
+  if (f.board) { publish({ type: 'board', id: fileId(f), bg: boardBg }).catch(() => {}); setTimeout(syncMarksToDisplay, 400); }
+  else if (sentIds[fileId(f)]) { publish({ type: 'show', id: fileId(f), name: f.name }).catch(() => {}); setTimeout(() => { sendState(true); sendView(true); syncMarksToDisplay(); }, 400); }
+  else enqueueSend(f, true);
+  needsResync = false;
+}
+function applyControl(msg) {
+  if (role !== 'presenter') return;
+  if (msg.currentId !== undefined) { pcCurrentId = msg.currentId; pcCurrentName = msg.currentName || ''; }
+  if (!('activePid' in msg)) return;
+  const wasActive = controlActive, wasKnown = controlKnown;
+  controlKnown = true;
+  controlActive = msg.activePid === presenterId;
+  activePresenterName = msg.activeName || '';
+  updateControlBtn();
+  if (controlActive && !wasActive) {
+    releasedSelf = false;
+    if (activeFile >= 0) {
+      setStatus('🎤 You are now the active presenter — casting your file to the PC…', 'ok');
+      processQueue(); resyncActiveFile();
+    } else if (pcCurrentId) {
+      setStatus('🎤 You are now the active presenter — loading the file currently on the PC (“' + pcCurrentName + '”)…', 'ok');
+      publish({ type: 'request-file' }).catch(() => {});
+    } else {
+      setStatus('🎤 You are the active presenter — tap ＋ Files to cast.', 'ok');
+    }
+  } else if (!controlActive && connected && !releasedSelf && (wasActive || !wasKnown)) {
+    setStatus('⏳ Waiting — ' + (activePresenterName || 'another presenter') +
+      ' is presenting. Load your files now; you can cast when they release control.', 'ok');
+  }
+}
+$('controlBtn').onclick = async () => {
+  if (controlActive) {
+    releasedSelf = true; controlActive = false; updateControlBtn();
+    try { await publish({ type: 'release' }); } catch (e) {}
+    setStatus('Control released — the next waiting presenter can now cast. Tap 🎤 Take control to present again.', 'ok');
+  } else {
+    releasedSelf = false;
+    publish({ type: 'ping' }).catch(() => {});
+    setStatus('Requesting control… you will become active when the current presenter releases.');
+  }
+};
+async function receiveFileFromPc(msg) {
+  if (msg.type === 'file-back-start') {
+    incomingFromPc = { id: msg.id, name: msg.name, kind: msg.kind, mime: msg.mime,
+      chunks: new Array(msg.total), received: 0, total: msg.total,
+      page: msg.page, ratio: msg.ratio, zoom: msg.zoom };
+    setStatus('Loading “' + msg.name + '” from the PC… please wait.');
+  } else if (msg.type === 'file-back-chunk' && incomingFromPc) {
+    if (!incomingFromPc.chunks[msg.index]) incomingFromPc.received++;
+    incomingFromPc.chunks[msg.index] = b64decode(msg.data);
+    if (incomingFromPc.total > 20)
+      setStatus('Loading “' + incomingFromPc.name + '” from the PC… ' +
+        Math.round((incomingFromPc.received / incomingFromPc.total) * 100) + '%');
+  } else if (msg.type === 'file-back-end' && incomingFromPc) {
+    const inc = incomingFromPc; incomingFromPc = null;
+    const blob = new Blob(inc.chunks, { type: inc.mime || 'application/octet-stream' });
+    let f;
+    try { f = new File([blob], inc.name, { type: inc.mime || '' }); }
+    catch (e) { f = blob; f.name = inc.name; }
+    sentIds[inc.id] = true;
+    let idx = files.findIndex(g => fileId(g) === inc.id);
+    if (idx < 0) { files.push(f); idx = files.length - 1; }
+    if (inc.page) fileState[idx] = { page: inc.page, ratio: inc.ratio || 0, zoom: inc.zoom || 1 };
+    renderFileList();
+    await selectFile(idx);
+    setStatus('🎤 You are the active presenter — continuing with “' + inc.name + '” from the PC. Or tap ＋ Files for a new file.', 'ok');
+  }
+}
+/* Display side: automatic granting, no PC selection needed. */
+function grantNextPresenter() {
+  const now = Date.now();
+  const waiting = Object.entries(displayPresenters)
+    .filter(([, v]) => v.wantControl && now - v.lastSeen < 30000)
+    .sort((a, b) => a[1].joinedAt - b[1].joinedAt);
+  activePid = waiting.length ? waiting[0][0] : null;
+  publish({ type: 'control', activePid,
+    activeName: activePid ? displayPresenters[activePid].name : '' }).catch(() => {});
+  if (activePid) setBar('🎤 ' + displayPresenters[activePid].name + ' is presenting');
+}
+function handlePresenterControl(msg) {
+  const pid = msg.pid || 'legacy';
+  const now = Date.now();
+  if (!displayPresenters[pid])
+    displayPresenters[pid] = { name: msg.pname || ('Presenter ' + (++presenterSeq)), joinedAt: now, lastSeen: now, wantControl: true };
+  const rec = displayPresenters[pid];
+  rec.lastSeen = now;
+  if (msg.pname) rec.name = msg.pname;
+  if (msg.type === 'ping') {
+    rec.wantControl = msg.wantControl !== false;
+    markDisplayConnected();
+    if (activePid && (!displayPresenters[activePid] || now - displayPresenters[activePid].lastSeen > 30000)) activePid = null;
+    if (!activePid && rec.wantControl) grantNextPresenter();
+    if (!pdfDoc && !incoming && !activeKind) setBar('Phone connected ✓ Waiting for a file…');
+    publish({ type: 'pong', to: pid, activeName: activePid ? displayPresenters[activePid].name : '' }).catch(() => {});
+  } else if (msg.type === 'release') {
+    rec.wantControl = false;
+    if (activePid === pid) { activePid = null; grantNextPresenter(); }
+    if (!activePid) setBar('Waiting for a presenter to take control…');
+  } else if (msg.type === 'bye') {
+    const wasActive = activePid === pid;
+    delete displayPresenters[pid];
+    if (wasActive) { activePid = null; grantNextPresenter(); }
+    if (!Object.keys(displayPresenters).length) {
       document.body.classList.remove('connected');
       document.body.classList.add('disconnected');
       displayWasConnected = false;
       setBar('Phone closed the connection — waiting for the phone…');
       if (!pdfDoc && !activeKind) showQrJoin();
+    }
+  } else if (msg.type === 'request-file') {
+    if (pid === activePid && currentDisplayId && displayCache[currentDisplayId])
+      sendFileBackToPresenter(pid).catch(() => {});
+  }
+}
+async function sendFileBackToPresenter(pid) {
+  const entry = displayCache[currentDisplayId];
+  const buf = entry.buf;
+  const chunk = buf.byteLength > 2 * 1024 * 1024 ? 16384 : 36864;
+  const total = Math.max(1, Math.ceil(buf.byteLength / chunk));
+  const st = pdfDoc ? scrollState() : { page: 1, ratio: 0 };
+  await publish({ type: 'file-back-start', to: pid, id: currentDisplayId, name: entry.name,
+    kind: entry.kind, mime: entry.mime, total, chunk, page: st.page, ratio: st.ratio, zoom });
+  for (let i = 0; i < total; i++) {
+    const part = new Uint8Array(buf.slice(i * chunk, (i + 1) * chunk));
+    await publish({ type: 'file-back-chunk', to: pid, index: i, data: b64encode(part) });
+    if (i % 8 === 7) await new Promise(r => setTimeout(r, 20));
+  }
+  await publish({ type: 'file-back-end', to: pid, id: currentDisplayId });
+}
+
+async function onMessage(topic, payload) {
+  let msg;
+  try { msg = await decryptMsg(payload.toString()); } catch (e) { return; }
+  if (role === 'display') {
+    if (msg.type === 'ping' || msg.type === 'release' || msg.type === 'bye' || msg.type === 'request-file') {
+      handlePresenterControl(msg);
+    } else if (msg.pid && activePid && msg.pid !== activePid) {
+      /* waiting presenter: ignore casting until they become active */
     } else if (msg.type === 'blank') {
       $('blankOverlay').style.display = msg.on ? 'flex' : 'none';
     } else if (msg.type === 'pointer') {
       showPointer(msg);
-    } else if (msg.type === 'ping') {
-      markDisplayConnected();
-      if (!pdfDoc && !incoming) setBar('Phone connected ✓ Waiting for a file…');
-      publish({ type: 'pong' }).catch(() => {});
     } else {
       onDisplayData(msg);
     }
+  } else if (msg.type === 'control') {
+    lastPongAt = Date.now();
+    applyControl(msg);
+  } else if (msg.type === 'file-back-start' || msg.type === 'file-back-chunk' || msg.type === 'file-back-end') {
+    if (!msg.to || msg.to === presenterId) await receiveFileFromPc(msg);
   } else if (msg.type === 'bye') {
     connected = false; pongSeen = false; needsResync = true;
     document.body.classList.add('disconnected');
@@ -695,20 +854,14 @@ async function onMessage(topic, payload) {
     if (f && f.board) { sentIds[msg.id] = true; publish({ type: 'board', id: msg.id, bg: boardBg }).catch(() => {}); setTimeout(syncMarksToDisplay, 300); }
     else if (f) enqueueSend(f, true);
   } else if (msg.type === 'pong' || msg.type === 'ready') {
+    if (msg.type === 'pong' && msg.to && msg.to !== presenterId) return;
     pongSeen = true; lastPongAt = Date.now();
     document.body.classList.remove('disconnected');
-    if (!connected) {
-      connected = true;
-      setStatus('Connected to PC display ✓', 'ok');
-      processQueue();
-      if (needsResync && activeFile >= 0) {
-        needsResync = false;
-        const f = files[activeFile];
-        if (f.board) { publish({ type: 'board', id: fileId(f), bg: boardBg }).catch(() => {}); setTimeout(syncMarksToDisplay, 400); }
-        else if (sentIds[fileId(f)]) { publish({ type: 'show', id: fileId(f), name: f.name }).catch(() => {}); setTimeout(() => { sendState(true); sendView(true); syncMarksToDisplay(); }, 400); }
-        else enqueueSend(f, true);
-      }
-    }
+    const wasConnected = connected;
+    connected = true;
+    applyControl(msg);
+    if (!wasConnected && controlActive) setStatus('Connected to PC display ✓ You are the active presenter.', 'ok');
+    if (controlActive) { processQueue(); resyncActiveFile(); }
   }
 }
 
@@ -1052,9 +1205,9 @@ function enqueueSend(file, show) {
   processQueue();
 }
 async function processQueue() {
-  if (sending || !connected) return;
+  if (sending || !connected || !controlActive) return;
   sending = true;
-  while (sendQueue.length && connected) {
+  while (sendQueue.length && connected && controlActive) {
     const item = sendQueue.shift();
     const ok = await sendPdf(item.file, item.show);
     if (!ok) {
