@@ -22,4 +22,10 @@ Present PDFs, photos, video, audio and documents from any phone, live on a PC �
 2. Scan the QR with the phone (connects directly), or open the app on the phone, enter the same password, tap **This is the phone — Presenter**.
 3. Tap **＋ Files**, pick your files, and present. The PC shows everything live.
 
+## Always-on Windows display
+Keep a Windows PC permanently ready as the Display:
+1. Open the app in Edge, enter the room password, tick **Remember password & role on this device**, tap **This is the PC — Display** once.
+2. Download and run [`FileCast-Always-On-Windows.bat`](FileCast-Always-On-Windows.bat) once — it adds a Startup shortcut opening FileCast full-screen (Edge kiosk) at every Windows sign-in and stops screen/PC sleep while plugged in.
+3. After that, just connect from the phone (QR or same password): the PC screen opens automatically. Exit kiosk with **Alt+F4**.
+
 Developed by **Taher Shabbiri — Hakimi iTech, Mississauga, Canada**.

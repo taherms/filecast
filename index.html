@@ -187,6 +187,9 @@
   #closeBtnP{flex:0 0 auto;padding:7px 11px;border-radius:999px;border:1px solid #e0b4b4;background:#fff5f5;color:#b3261e;font-size:13px;font-weight:600}
   #closeBtnD{display:none;position:fixed;left:10px;bottom:44px;z-index:8;padding:8px 14px;border-radius:999px;border:1px solid rgba(224,180,180,.8);background:rgba(90,20,16,.88);color:#ffe9e6;font-size:13px}
   body.display #closeBtnD{display:block}
+  #fsBtnD{display:none;position:fixed;left:10px;bottom:86px;z-index:8;padding:8px 14px;border-radius:999px;border:1px solid var(--gold);background:rgba(11,61,46,.92);color:#f7efdb;font-size:13px}
+  body.display #fsBtnD{display:block}
+  body.display.has-pdf:not(.disconnected) #fsBtnD{display:none}
   #reconnectBtnD{display:none;position:fixed;right:10px;bottom:44px;z-index:8;padding:8px 14px;border-radius:999px;border:1px solid var(--gold);background:rgba(11,61,46,.92);color:#f7efdb;font-size:13px}
   body.display #reconnectBtnD{display:block}
   body.display.has-pdf:not(.disconnected) #reconnectBtnD{display:none}
@@ -224,7 +227,7 @@
 </head>
 <body>
 <header>
-  <h1><span class="star">✦</span> FileCast <small id="appVersion">v8.3</small></h1>
+  <h1><span class="star">✦</span> FileCast <small id="appVersion">v8.4</small></h1>
   <span id="status">Enter the same password on phone and PC.</span>
   <button id="aboutBtn" title="About FileCast" aria-label="About FileCast">ⓘ</button>
 </header>
@@ -327,6 +330,7 @@
 <button id="qrBtn">▦ QR join</button>
 <button id="reconnectBtnD" title="Reconnect">🔄 Reconnect</button>
 <button id="closeBtnD" title="Close connection and go back to the main page">✕ Close</button>
+<button id="fsBtnD" title="Full screen (always-on display)">⛶ Full screen</button>
 <div id="qrOverlay"><div id="qrCard"><h3>✦ Scan to present</h3><div id="qrBox"></div><p id="qrStatus">Waiting for the phone…</p><p>Scan with the phone camera — it connects automatically,<br>no password needed on the phone.</p><p style="font-size:12px">Or open this page on the phone and enter the same<br>room password manually. Tap anywhere to hide this QR.</p></div></div>
 <div id="displayBar">Waiting for the phone to connect and send a file…</div>
 
@@ -334,7 +338,7 @@
 <div id="aboutOverlay"><div id="aboutCard">
   <div class="ornament">✦ ✦ ✦</div>
   <h3>FileCast</h3>
-  <p class="ver">Version <span id="aboutVersion">v8.3</span> · Free &amp; open source</p>
+  <p class="ver">Version <span id="aboutVersion">v8.4</span> · Free &amp; open source</p>
   <p>Present PDFs, photos, video, audio and documents from any phone — displayed live on the PC, even on different networks.</p>
   <ul>
     <li>📄 PDF · 🖼️ Image · 🎬 Video · 🎵 Audio</li>
@@ -656,6 +660,7 @@ async function onMessage(topic, payload) {
     if (msg.type === 'bye') {
       document.body.classList.remove('connected');
       document.body.classList.add('disconnected');
+      displayWasConnected = false;
       setBar('Phone closed the connection — waiting for the phone…');
       if (!pdfDoc && !activeKind) showQrJoin();
     } else if (msg.type === 'blank') {
@@ -1986,11 +1991,41 @@ function showQrJoin() {
   catch (e) { $('qrBox').textContent = 'QR unavailable — enter the password on the phone manually.'; }
   $('qrOverlay').style.display = 'flex';
 }
+let displayWasConnected = false;
+function tryDisplayFullscreen() {
+  try {
+    if (!document.fullscreenElement && document.documentElement.requestFullscreen)
+      document.documentElement.requestFullscreen().catch(() => {});
+  } catch (e) {}
+}
 function markDisplayConnected() {
   document.body.classList.add('connected');
   document.body.classList.remove('disconnected');
   $('qrOverlay').style.display = 'none';
+  if (!displayWasConnected) {           // phone just connected: open the screen
+    displayWasConnected = true;
+    document.title = '✦ FileCast — phone connected';
+    tryDisplayFullscreen();
+    keepAwake();
+  }
 }
+$('fsBtnD').onclick = tryDisplayFullscreen;
+/* Always-on display watchdog: if the relay stays unreachable for 2 minutes
+   and this device remembers its password/role, reload to self-heal. */
+let displayOfflineSince = 0;
+setInterval(() => {
+  if (role !== 'display') { displayOfflineSince = 0; return; }
+  const online = client && client.connected;
+  if (online) { displayOfflineSince = 0; return; }
+  if (!displayOfflineSince) displayOfflineSince = Date.now();
+  else if (Date.now() - displayOfflineSince > 120000) {
+    try {
+      const saved = JSON.parse(localStorage.getItem('pdfcast-remember') || 'null');
+      if (saved && saved.role === 'display') location.reload();
+    } catch (e) {}
+    displayOfflineSince = Date.now();
+  }
+}, 15000);
 $('qrBtn').onclick = showQrJoin;
 $('qrOverlay').onclick = () => { $('qrOverlay').style.display = 'none'; };
 
