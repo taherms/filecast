@@ -11,6 +11,9 @@ Present PDFs, photos, video, audio and documents from any phone, live on a PC �
 - Multiple files as top chips, instant switching, PC-side caching
 - Lazy preview/poster for big images & videos; resumable large transfers
 - QR auto-connect, manual 🔄 reconnect, freeze / blank / laser pointer
+- 🖊️ Mark on any file (pen, highlighter, text, shapes, eraser) synced live to the PC
+- ✏️ Blank board page with backgrounds (ivory/white/lined/grid/dots/chalkboard/black), pen colours & sizes
+- 📌 PDF annotations/markings already in the file shown without flattening
 - End-to-end encrypted room (password-derived AES-GCM over public MQTT relays)
 - Fatemi / Dawoodi Bohra emerald-gold-ivory design, installable PWA
 
