@@ -225,11 +225,108 @@
   #mediaStage .boardPage{width:100%;height:calc(100dvh - 175px);border-radius:10px;box-shadow:0 10px 34px rgba(0,0,0,.35);position:relative}
   body.display #mediaStage .boardPage{height:calc(100dvh - 28px)}
   #timer{flex:0 0 auto;font-size:12.5px;color:var(--emerald);font-variant-numeric:tabular-nums}
+
+  /* ---------- responsive: mobile / tablet / large screens ---------- */
+  input[type=text]{width:100%;padding:12px 14px;border-radius:10px;border:1px solid var(--line);background:#fff;color:var(--ink);font-size:16px;text-align:center;outline:none}
+  input[type=text]:focus{border-color:var(--gold);box-shadow:0 0 0 3px rgba(201,162,39,.18)}
+  button{min-height:36px}
+  button:focus-visible,input:focus-visible{outline:2px solid var(--gold);outline-offset:2px}
+  #presenterBar,#toolsBar,#drawBar{padding-left:max(10px,env(safe-area-inset-left));padding-right:max(10px,env(safe-area-inset-right))}
+  #presenterControls{max-width:calc(100vw - 16px)}
+  #qrBox img,#qrBox canvas{max-width:78vw;height:auto}
+  /* small phones */
+  @media (max-width:480px){
+    header{min-height:40px;padding:5px 10px;gap:8px}
+    header h1{font-size:16px}
+    #status{font-size:11.5px}
+    #aboutBtn{width:32px;height:32px;flex:0 0 auto}
+    #setupWrap{padding:10px;align-items:flex-start}
+    .card{padding:24px 18px 20px;border-radius:90px 90px 16px 16px;margin:auto 0}
+    .card h2{font-size:24px}
+    .card .sub{font-size:13px;margin-bottom:16px}
+    .row{flex-direction:column;gap:9px}
+    .row button{flex:1 1 auto;width:100%;padding:14px;font-size:15.5px}
+    .hint{font-size:12px}
+    #presenterBar{gap:5px;padding-top:5px;padding-bottom:5px}
+    #timer{display:none}
+    #pickBtn{padding:8px 10px;font-size:12.5px}
+    #toolsBtn,#closeBtnP{padding:8px 9px;font-size:12.5px}
+    #reconnectBtnP{padding:8px 8px}
+    #fileList button{max-width:118px;padding:7px 9px;font-size:12px}
+    #controlBanner{flex-wrap:wrap;font-size:13px;padding:8px 10px}
+    #controlBanner button{margin-left:0;width:100%;padding:11px;font-size:15px}
+    #toolsBar button,#drawBar button{padding:9px 12px;font-size:13px}
+    #presenterControls{width:calc(100vw - 16px);justify-content:space-between;padding:5px 6px}
+    #presenterControls button{min-width:40px;height:40px;padding:0 7px}
+    #pageInfo{min-width:66px;font-size:12px}
+    #pages{padding:8px 4px 82px;gap:10px}
+    #mediaStage .stageInner{padding:8px}
+    #mediaStage .doc{padding:16px 12px 76px;font-size:15px}
+    #mediaStage .slide{padding:18px 14px;min-height:140px}
+    #aboutOverlay{padding:10px}
+    #aboutCard{padding:20px 16px;max-height:92dvh}
+    #qrCard{padding:16px 12px}
+    #displayBar{font-size:12px;max-width:96vw}
+    #closeBtnD,#fsBtnD,#reconnectBtnD,#qrBtn{padding:10px 14px;font-size:13.5px}
+  }
+  /* tablets / large phones landscape */
+  @media (min-width:481px) and (max-width:1024px){
+    .card{width:min(620px,100%);padding:38px 40px 30px}
+    .card h2{font-size:30px}
+    .row button{padding:15px;font-size:16px}
+    header{min-height:46px}
+    #status{font-size:13.5px}
+    #presenterBar{gap:10px;padding-top:8px;padding-bottom:8px}
+    #pickBtn,#toolsBtn,#closeBtnP{padding:9px 14px;font-size:14px}
+    #fileList button{max-width:220px;padding:8px 13px;font-size:13.5px}
+    #toolsBar button,#drawBar button{padding:9px 14px;font-size:13.5px}
+    #presenterControls button{min-width:46px;height:42px;font-size:16px}
+    #pageInfo{min-width:92px;font-size:13.5px}
+    #thumbStrip canvas{width:92px}
+    #mediaStage .doc{width:min(900px,100%);font-size:17px}
+    #aboutCard{max-width:520px}
+  }
+  /* large screens / TV display */
+  @media (min-width:1025px){
+    .card{width:min(640px,100%)}
+    header{min-height:48px;padding:7px 20px}
+    header h1{font-size:20px}
+    #status{font-size:14px}
+    #presenterBar{padding:8px 16px;gap:10px}
+    #fileList button{max-width:260px}
+    #toolsBar,#drawBar{padding-top:8px;padding-bottom:8px}
+    #toolsBar button,#drawBar button{padding:8px 14px;font-size:13.5px}
+    #presenterControls button{min-width:46px;height:42px}
+    #pageInfo{min-width:96px;font-size:13.5px}
+    #displayBar{font-size:15px;padding:8px 20px}
+    #qrCard{padding:30px 36px}
+    #qrCard h3{font-size:24px}
+    #mediaStage .doc{width:min(980px,100%)}
+    body.display #pages{padding-left:16px;padding-right:16px}
+  }
+  @media (min-width:1800px){
+    #displayBar{font-size:18px}
+    #closeBtnD,#fsBtnD,#reconnectBtnD,#qrBtn{font-size:16px;padding:12px 18px}
+    #blankOverlay .name{font-size:40px}
+  }
+  /* short landscape screens (phone rotated) */
+  @media (max-height:500px){
+    header{min-height:36px;padding-top:3px;padding-bottom:3px}
+    #setupWrap{align-items:flex-start;padding:8px}
+    .card{padding:18px 22px 16px;border-radius:60px 60px 14px 14px;margin:auto 0}
+    .card .ornament{display:none}
+    .card h2{font-size:22px}
+    .hint{display:none}
+    #presenterControls{bottom:calc(6px + env(safe-area-inset-bottom))}
+  }
+  @media (prefers-reduced-motion:reduce){
+    *{transition:none!important;animation:none!important}
+  }
 </style>
 </head>
 <body>
 <header>
-  <h1><span class="star">✦</span> FileCast <small id="appVersion">v9.2</small></h1>
+  <h1><span class="star">✦</span> FileCast <small id="appVersion">v9.3</small></h1>
   <span id="status">Enter the same password on phone and PC.</span>
   <button id="aboutBtn" title="About FileCast" aria-label="About FileCast">ⓘ</button>
 </header>
@@ -343,7 +440,7 @@
 <div id="aboutOverlay"><div id="aboutCard">
   <div class="ornament">✦ ✦ ✦</div>
   <h3>FileCast</h3>
-  <p class="ver">Version <span id="aboutVersion">v9.2</span> · Free &amp; open source</p>
+  <p class="ver">Version <span id="aboutVersion">v9.3</span> · Free &amp; open source</p>
   <p>Present PDFs, photos, video, audio and documents from any phone — displayed live on the PC, even on different networks.</p>
   <ul>
     <li>📄 PDF · 🖼️ Image · 🎬 Video · 🎵 Audio</li>
@@ -1475,7 +1572,8 @@ async function onDisplayData(msg) {
 
 /* ---------- continuous rendering ---------- */
 function pageCssWidth() {
-  return Math.max(200, Math.min(scrollBox.clientWidth - 16, 1150)) * zoom;
+  const cap = scrollBox.clientWidth > 1700 ? 1550 : scrollBox.clientWidth > 1100 ? 1280 : 1150;
+  return Math.max(200, Math.min(scrollBox.clientWidth - 16, cap)) * zoom;
 }
 async function loadPdf(buf) {
   pdfDoc = await pdfjsLib.getDocument({ data: buf }).promise;
