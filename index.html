@@ -326,7 +326,7 @@
 </head>
 <body>
 <header>
-  <h1><span class="star">✦</span> FileCast <small id="appVersion">v9.4</small></h1>
+  <h1><span class="star">✦</span> FileCast <small id="appVersion">v9.5</small></h1>
   <span id="status">Enter the same password on phone and PC.</span>
   <button id="aboutBtn" title="About FileCast" aria-label="About FileCast">ⓘ</button>
 </header>
@@ -440,7 +440,7 @@
 <div id="aboutOverlay"><div id="aboutCard">
   <div class="ornament">✦ ✦ ✦</div>
   <h3>FileCast</h3>
-  <p class="ver">Version <span id="aboutVersion">v9.4</span> · Free &amp; open source</p>
+  <p class="ver">Version <span id="aboutVersion">v9.5</span> · Free &amp; open source</p>
   <p>Present PDFs, photos, video, audio and documents from any phone — displayed live on the PC, even on different networks.</p>
   <ul>
     <li>📄 PDF · 🖼️ Image · 🎬 Video · 🎵 Audio</li>
@@ -985,7 +985,7 @@ async function onMessage(topic, payload) {
     connected = true;
     applyControl(msg);
     if (!wasConnected && controlActive) setStatus('Connected to PC display ✓ You are the active presenter.', 'ok');
-    if (controlActive) { processQueue(); resyncActiveFile(); }
+    if (controlActive) { processQueue(); if (needsResync || !wasConnected) resyncActiveFile(); }
   }
 }
 
@@ -1472,6 +1472,10 @@ function updatePageInfo() {
 async function showCached(id) {
   const entry = displayCache[id];
   if (!entry) { publish({ type: 'need', id }).catch(() => {}); return; }
+  if (id === currentDisplayId && !displayLoading &&
+      (pdfDoc || $('mediaStage').style.display !== 'none')) {
+    setBar('Connected ✓'); return;   // already showing: don't rebuild (flicker)
+  }
   displayLoading = true; currentDisplayId = id; zoom = 1; stageZoom = 1;
   activeKind = entry.kind || fileKind(entry.name, entry.mime);
   if (activeKind === 'pdf' || !activeKind) { hideStage(); scrollBox.style.display = ''; await loadPdf(entry.buf.slice(0)); }
