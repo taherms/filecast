@@ -326,7 +326,7 @@
 </head>
 <body>
 <header>
-  <h1><span class="star">✦</span> FileCast <small id="appVersion">v9.5</small></h1>
+  <h1><span class="star">✦</span> FileCast <small id="appVersion">v9.6</small></h1>
   <span id="status">Enter the same password on phone and PC.</span>
   <button id="aboutBtn" title="About FileCast" aria-label="About FileCast">ⓘ</button>
 </header>
@@ -440,7 +440,7 @@
 <div id="aboutOverlay"><div id="aboutCard">
   <div class="ornament">✦ ✦ ✦</div>
   <h3>FileCast</h3>
-  <p class="ver">Version <span id="aboutVersion">v9.5</span> · Free &amp; open source</p>
+  <p class="ver">Version <span id="aboutVersion">v9.6</span> · Free &amp; open source</p>
   <p>Present PDFs, photos, video, audio and documents from any phone — displayed live on the PC, even on different networks.</p>
   <ul>
     <li>📄 PDF · 🖼️ Image · 🎬 Video · 🎵 Audio</li>
@@ -449,7 +449,7 @@
     <li>❄ Freeze · ✦ Blank · ◎ Pointer · 🔍 Search</li>
     <li>🎤 Multiple presenters, one PC: first presenter casts, others wait and load files; after Release control, whoever taps Take control first becomes active and can continue the same file or cast a new one</li>
     <li>🖊️ Mark on any file · ✏️ Blank board with backgrounds, pens &amp; colours</li>
-    <li>📌 PDF annotations/markings already in the file are shown (no flattening needed)</li>
+    <li>📌 PDFs are flattened on load — existing edits, markings and shapes are baked into the page and shown</li>
     <li>🔒 End-to-end encrypted — the room password names the room and encrypts everything through the relay</li>
   </ul>
   <h4 style="font-family:Marcellus,serif;font-weight:400;color:var(--emerald);margin:14px 0 6px">🔒 Security &amp; risks — please read</h4>
@@ -1629,13 +1629,15 @@ async function renderPageEl(wrap) {
   canvas.width = viewport.width; canvas.height = viewport.height;
   try {
     await page.render({ canvasContext: canvas.getContext('2d'), viewport,
-      annotationMode: pdfjsLib.AnnotationMode ? pdfjsLib.AnnotationMode.DISABLE : undefined }).promise;
+      annotationMode: pdfjsLib.AnnotationMode ? pdfjsLib.AnnotationMode.ENABLE : undefined }).promise;
   } catch (e) { delete wrap.dataset.rendered; return; }
   renderAnnotations(wrap, page, i);
   redrawMarks();
 }
-/* Show markings/annotations already inside the PDF (highlight, ink,
-   free-text notes, stamps, form values) without flattening the file. */
+/* Flatten on load: page canvas renders with annotationMode ENABLE, baking
+   appearance-stream annotations into the page. Annotations without an
+   appearance stream (many editors' shapes/ink/highlights/notes) are drawn
+   onto the page here so every edit/marking/shape is visible. */
 async function renderAnnotations(wrap, page, pageNum) {
   const div = wrap.querySelector('.annotationLayer');
   if (!div) return;
@@ -1646,33 +1648,9 @@ async function renderAnnotations(wrap, page, pageNum) {
   let annotations = [];
   try { annotations = await page.getAnnotations({ intent: 'display' }); } catch (e) {}
   if (!annotations.length) return;
-  // Markup/ink/shape annotations often have no appearance stream and the
-  // annotation layer renders empty sections for them — draw those ourselves.
-  drawAnnotationsFallback(div, annotations.filter(an =>
-    ['Highlight','Underline','StrikeOut','Squiggly','Ink','Square','Circle','Line','PolyLine','Polygon'].includes(an.subtype)),
-    viewport, page);
-  let rendered = false;
-  try {
-    if (pdfjsLib.AnnotationLayer) {
-      const layer = new pdfjsLib.AnnotationLayer({
-        div, page, viewport,
-        accessibilityManager: null,
-        annotationCanvasMap: new Map(),
-        annotationEditorUIManager: null,
-        structTreeLayer: null,
-      });
-      await layer.render({
-        viewport, div, annotations, page,
-        linkService: { getDestinationHash: () => '#', getAnchorUrl: () => '#',
-          addLinkAttributes: () => {}, isPageVisible: () => true, isPageCached: () => true },
-        renderForms: true, imageResourcesPath: '', enableScripting: false,
-        hasJSActions: false, fieldObjects: null,
-      });
-      rendered = div.childElementCount > 0;
-    }
-  } catch (e) { rendered = false; }
-  if (!rendered) drawAnnotationsFallback(div, annotations.filter(an =>
-    !['Highlight','Underline','StrikeOut','Squiggly','Ink','Square','Circle','Line','PolyLine','Polygon'].includes(an.subtype)), viewport, page);
+  const flat = annotations.filter(an => !an.hasAppearance &&
+    !['Link','Popup'].includes(an.subtype));
+  if (flat.length) drawAnnotationsFallback(div, flat, viewport, page);
 }
 function drawAnnotationsFallback(div, annotations, viewport, page) {
   const cv = document.createElement('canvas');
