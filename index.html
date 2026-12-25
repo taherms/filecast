@@ -186,6 +186,7 @@
   #playOverlay{position:absolute;inset:0;display:none;align-items:center;justify-content:center;z-index:9;background:rgba(8,31,23,.45)}
   #playOverlay button{font-size:19px;padding:16px 30px;border-radius:999px;border:1px solid var(--gold);background:rgba(11,61,46,.94);color:#f7efdb}
   #reconnectBtnP{flex:0 0 auto;padding:7px 10px;border-radius:999px;border:1px solid var(--line);background:#fff;font-size:13px}
+  #closeAllBtn{flex:0 0 auto;padding:7px 11px;border-radius:999px;border:1px solid #e0b4b4;background:#fff;color:#b3261e;font-size:13px;display:none}
   #closeBtnP{flex:0 0 auto;padding:7px 11px;border-radius:999px;border:1px solid #e0b4b4;background:#fff5f5;color:#b3261e;font-size:13px;font-weight:600}
   #closeBtnD{display:none;position:fixed;left:10px;bottom:44px;z-index:8;padding:8px 14px;border-radius:999px;border:1px solid rgba(224,180,180,.8);background:rgba(90,20,16,.88);color:#ffe9e6;font-size:13px}
   body.display #closeBtnD{display:block}
@@ -247,12 +248,20 @@
     .row{flex-direction:column;gap:9px}
     .row button{flex:1 1 auto;width:100%;padding:14px;font-size:15.5px}
     .hint{font-size:12px}
-    #presenterBar{gap:5px;padding-top:5px;padding-bottom:5px}
+    #presenterBar{gap:6px;padding-top:6px;padding-bottom:6px;flex-wrap:wrap}
     #timer{display:none}
-    #pickBtn{padding:8px 10px;font-size:12.5px}
-    #toolsBtn,#closeBtnP{padding:8px 9px;font-size:12.5px}
-    #reconnectBtnP{padding:8px 8px}
-    #fileList button{max-width:118px;padding:7px 9px;font-size:12px}
+    #pickBtn{order:1;padding:9px 12px;font-size:13px}
+    #reconnectBtnP{order:2;padding:9px 10px;margin-left:auto}
+    #closeAllBtn{order:3;padding:9px 10px;font-size:12.5px}
+    #toolsBtn{order:4;padding:9px 10px;font-size:12.5px}
+    #closeBtnP{order:5;padding:9px 10px;font-size:12.5px}
+    #fileList{order:6;flex:1 1 100%;padding:6px 2px 2px;border-top:1px dashed var(--line);min-height:38px;align-items:center}
+    #fileList:empty{display:none}
+    #fileList button{max-width:170px;padding:8px 11px;font-size:12.5px}
+    #fileList .chip .x{padding:8px 10px;font-size:12px}
+    #sendProgress{order:7;flex:1 1 100%}
+    #toolsBar{flex-wrap:wrap;overflow-x:visible}
+    #toolsBar button{flex:1 1 29%;text-align:center}
     #controlBanner{flex-wrap:wrap;font-size:13px;padding:8px 10px}
     #controlBanner button{margin-left:0;width:100%;padding:11px;font-size:15px}
     #toolsBar button,#drawBar button{padding:9px 12px;font-size:13px}
@@ -326,7 +335,7 @@
 </head>
 <body>
 <header>
-  <h1><span class="star">✦</span> FileCast <small id="appVersion">v9.7</small></h1>
+  <h1><span class="star">✦</span> FileCast <small id="appVersion">v9.8</small></h1>
   <span id="status">Enter the same password on phone and PC.</span>
   <button id="aboutBtn" title="About FileCast" aria-label="About FileCast">ⓘ</button>
 </header>
@@ -356,6 +365,7 @@
     <div id="fileList"></div>
     <span id="timer" title="Session timer — tap to reset"></span>
     <button id="reconnectBtnP" title="Reconnect to PC">🔄</button>
+    <button id="closeAllBtn" title="Close all loaded files">✕ All files</button>
     <button id="toolsBtn" title="Presenter tools">⚙ Tools</button>
     <button id="closeBtnP" title="Close connection and go back to the main page">✕ Close</button>
     <progress id="sendProgress" max="100" value="0"></progress>
@@ -440,7 +450,7 @@
 <div id="aboutOverlay"><div id="aboutCard">
   <div class="ornament">✦ ✦ ✦</div>
   <h3>FileCast</h3>
-  <p class="ver">Version <span id="aboutVersion">v9.7</span> · Free &amp; open source</p>
+  <p class="ver">Version <span id="aboutVersion">v9.8</span> · Free &amp; open source</p>
   <p>Present PDFs, photos, video, audio and documents from any phone — displayed live on the PC, even on different networks.</p>
   <ul>
     <li>📄 PDF · 🖼️ Image · 🎬 Video · 🎵 Audio</li>
@@ -1213,6 +1223,7 @@ function renderFileList() {
     chip.appendChild(b); chip.appendChild(x);
     list.appendChild(chip);
   });
+  $('closeAllBtn').style.display = files.length ? 'block' : 'none';
   const act = list.querySelector('.chip .active');
   if (act) act.scrollIntoView({ block: 'nearest', inline: 'nearest' });
 }
@@ -1239,6 +1250,29 @@ async function removeFile(i) {
   }
   renderFileList();
 }
+let closeAllArmed = 0;
+$('closeAllBtn').onclick = () => {
+  if (!files.length) return;
+  if (Date.now() - closeAllArmed > 3500) {
+    closeAllArmed = Date.now();
+    $('closeAllBtn').textContent = '✕ Tap again: all';
+    setStatus('Tap “✕ Tap again: all” to close all ' + files.length + ' file(s). They will not return on reconnect.', 'bad');
+    setTimeout(() => { $('closeAllBtn').textContent = '✕ All files'; }, 3600);
+    return;
+  }
+  closeAllArmed = 0;
+  $('closeAllBtn').textContent = '✕ All files';
+  files.forEach(f => { const id = fileId(f); delete sentIds[id]; delete strokesById[id];
+    deleteSavedFile(id); if (connected) publish({ type: 'remove', id }).catch(() => {}); });
+  files = []; fileState = {}; activeFile = -1; activeKind = null;
+  pdfDoc = null; pageEls = []; pagesEl.innerHTML = ''; hideStage();
+  scrollBox.style.display = ''; $('emptyMsg').style.display = 'block';
+  $('emptyText').textContent = 'Pick your files with the ＋ Files button.';
+  $('presenterControls').style.display = 'none';
+  if (connected) publish({ type: 'clear' }).catch(() => {});
+  renderFileList();
+  setStatus('All files closed — they will not return on reconnect.', 'ok');
+};
 $('files').addEventListener('change', async e => {
   let picked = [...e.target.files];
   e.target.value = '';
