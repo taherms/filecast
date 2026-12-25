@@ -278,6 +278,36 @@
     #displayBar{font-size:12px;max-width:96vw}
     #closeBtnD,#fsBtnD,#reconnectBtnD,#qrBtn{padding:10px 14px;font-size:13.5px}
   }
+  @media (min-width:481px) and (max-width:640px){
+    #presenterBar{gap:6px;flex-wrap:wrap}
+    #timer{display:none}
+    #pickBtn{order:1}
+    #reconnectBtnP{order:2;margin-left:auto}
+    #closeAllBtn{order:3}
+    #toolsBtn{order:4}
+    #closeBtnP{order:5}
+    #fileList{order:6;flex:1 1 100%;padding:6px 2px 2px;border-top:1px dashed var(--line);min-height:38px;align-items:center}
+    #fileList:empty{display:none}
+    #fileList button{max-width:190px}
+    #sendProgress{order:7;flex:1 1 100%}
+    #toolsBar{flex-wrap:wrap;overflow-x:visible}
+    #toolsBar button{flex:1 1 29%;text-align:center}
+    #controlBanner{flex-wrap:wrap;font-size:13px;padding:8px 10px}
+    #controlBanner button{margin-left:0;width:100%;padding:11px;font-size:15px}
+    #toolsBar button,#drawBar button{padding:9px 12px;font-size:13px}
+    #presenterControls{width:calc(100vw - 16px);justify-content:space-between;padding:5px 6px}
+    #presenterControls button{min-width:40px;height:40px;padding:0 7px}
+    #pageInfo{min-width:66px;font-size:12px}
+    #pages{padding:8px 4px 82px;gap:10px}
+    #mediaStage .stageInner{padding:8px}
+    #mediaStage .doc{padding:16px 12px 76px;font-size:15px}
+    #mediaStage .slide{padding:18px 14px;min-height:140px}
+    #aboutOverlay{padding:10px}
+    #aboutCard{padding:20px 16px;max-height:92dvh}
+    #qrCard{padding:16px 12px}
+    #displayBar{font-size:12px;max-width:96vw}
+    #closeBtnD,#fsBtnD,#reconnectBtnD,#qrBtn{padding:10px 14px;font-size:13.5px}
+  }
   /* tablets / large phones landscape */
   @media (min-width:481px) and (max-width:1024px){
     .card{width:min(620px,100%);padding:38px 40px 30px}
@@ -335,7 +365,7 @@
 </head>
 <body>
 <header>
-  <h1><span class="star">✦</span> FileCast <small id="appVersion">v9.8</small></h1>
+  <h1><span class="star">✦</span> FileCast <small id="appVersion">v9.9</small></h1>
   <span id="status">Enter the same password on phone and PC.</span>
   <button id="aboutBtn" title="About FileCast" aria-label="About FileCast">ⓘ</button>
 </header>
@@ -450,7 +480,7 @@
 <div id="aboutOverlay"><div id="aboutCard">
   <div class="ornament">✦ ✦ ✦</div>
   <h3>FileCast</h3>
-  <p class="ver">Version <span id="aboutVersion">v9.8</span> · Free &amp; open source</p>
+  <p class="ver">Version <span id="aboutVersion">v9.9</span> · Free &amp; open source</p>
   <p>Present PDFs, photos, video, audio and documents from any phone — displayed live on the PC, even on different networks.</p>
   <ul>
     <li>📄 PDF · 🖼️ Image · 🎬 Video · 🎵 Audio</li>
@@ -1255,8 +1285,8 @@ $('closeAllBtn').onclick = () => {
   if (!files.length) return;
   if (Date.now() - closeAllArmed > 3500) {
     closeAllArmed = Date.now();
-    $('closeAllBtn').textContent = '✕ Tap again: all';
-    setStatus('Tap “✕ Tap again: all” to close all ' + files.length + ' file(s). They will not return on reconnect.', 'bad');
+    $('closeAllBtn').textContent = '✕ Again: all';
+    setStatus('Tap “✕ Again: all” to close all ' + files.length + ' file(s). They will not return on reconnect.', 'bad');
     setTimeout(() => { $('closeAllBtn').textContent = '✕ All files'; }, 3600);
     return;
   }
