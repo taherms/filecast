@@ -326,7 +326,7 @@
 </head>
 <body>
 <header>
-  <h1><span class="star">✦</span> FileCast <small id="appVersion">v9.6</small></h1>
+  <h1><span class="star">✦</span> FileCast <small id="appVersion">v9.7</small></h1>
   <span id="status">Enter the same password on phone and PC.</span>
   <button id="aboutBtn" title="About FileCast" aria-label="About FileCast">ⓘ</button>
 </header>
@@ -440,7 +440,7 @@
 <div id="aboutOverlay"><div id="aboutCard">
   <div class="ornament">✦ ✦ ✦</div>
   <h3>FileCast</h3>
-  <p class="ver">Version <span id="aboutVersion">v9.6</span> · Free &amp; open source</p>
+  <p class="ver">Version <span id="aboutVersion">v9.7</span> · Free &amp; open source</p>
   <p>Present PDFs, photos, video, audio and documents from any phone — displayed live on the PC, even on different networks.</p>
   <ul>
     <li>📄 PDF · 🖼️ Image · 🎬 Video · 🎵 Audio</li>
@@ -1220,6 +1220,8 @@ async function removeFile(i) {
   const wasActive = i === activeFile;
   const removedId = fileId(files[i]);
   delete sentIds[removedId];
+  delete strokesById[removedId];
+  deleteSavedFile(removedId);   // closed file must not return on reconnect
   if (connected) publish({ type: 'remove', id: removedId }).catch(() => {});
   files.splice(i, 1);
   const shifted = {};
@@ -2195,6 +2197,12 @@ async function savePdfToDevice(file) {
     const db = await idb();
     db.transaction('files', 'readwrite').objectStore('files')
       .put({ id: fileId(file), name: file.name, size: file.size, type: file.type, blob: file, ts: Date.now() });
+  } catch (e) {}
+}
+async function deleteSavedFile(id) {
+  try {
+    const db = await idb();
+    db.transaction('files', 'readwrite').objectStore('files').delete(id);
   } catch (e) {}
 }
 async function restoreSavedPdfs() {
